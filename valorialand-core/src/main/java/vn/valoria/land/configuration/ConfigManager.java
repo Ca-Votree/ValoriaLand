@@ -5,6 +5,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.util.List;
+import java.util.Locale;
 import java.util.logging.Level;
 
 public final class ConfigManager {
@@ -20,6 +21,11 @@ public final class ConfigManager {
         String databaseType = candidate.getString("database.type", "SQLITE").toUpperCase();
         if (!databaseType.equals("SQLITE") && !databaseType.equals("MYSQL")) {
             plugin.getLogger().log(Level.SEVERE, "Invalid database.type: {0}", databaseType);
+            return false;
+        }
+        String economyProvider = candidate.getString("economy.provider", "VAULT").toUpperCase(Locale.ROOT);
+        if (!economyProvider.equals("VAULT") && !economyProvider.equals("NONE")) {
+            plugin.getLogger().log(Level.SEVERE, "Invalid economy.provider: {0}", economyProvider);
             return false;
         }
         if (candidate.getInt("performance.cache-expire-seconds", 300) < 1) {
@@ -56,5 +62,21 @@ public final class ConfigManager {
     public List<String> supportedLanguages() {
         List<String> supported = config().getStringList("language.supported");
         return supported.isEmpty() ? List.of("vi_VN", "en_US") : List.copyOf(supported);
+    }
+
+    public String economyProvider() {
+        return config().getString("economy.provider", "VAULT").toUpperCase(Locale.ROOT);
+    }
+
+    public String landName(String landId, String fallback) {
+        return config().getString("land-names." + landId, fallback);
+    }
+
+    public boolean landNoticesEnabled() {
+        return config().getBoolean("land-notices.enabled", true);
+    }
+
+    public boolean notifyLandOwner() {
+        return config().getBoolean("land-notices.notify-owner", true);
     }
 }

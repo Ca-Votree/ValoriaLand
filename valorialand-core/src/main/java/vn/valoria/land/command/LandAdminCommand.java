@@ -14,6 +14,8 @@ import vn.valoria.land.geometry.RectangleGeometry;
 import vn.valoria.land.localization.MessageService;
 import vn.valoria.land.service.LandAdminService;
 import vn.valoria.land.service.ValoriaLandApiImpl;
+import vn.valoria.land.gui.LandMenu;
+import vn.valoria.land.listener.LandVisitListener;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,16 +31,21 @@ public final class LandAdminCommand implements TabExecutor {
     private final MessageService messages;
     private final ConfigManager configManager;
     private final LandAdminService adminService;
+    private final LandMenu landMenu;
+    private final LandVisitListener landVisitListener;
     private final Map<UUID, Location> firstPositions = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<UUID, Location> secondPositions = new java.util.concurrent.ConcurrentHashMap<>();
 
     public LandAdminCommand(JavaPlugin plugin, ValoriaLandApiImpl api, MessageService messages,
-                            ConfigManager configManager, LandAdminService adminService) {
+                            ConfigManager configManager, LandAdminService adminService,
+                            LandMenu landMenu, LandVisitListener landVisitListener) {
         this.plugin = plugin;
         this.api = api;
         this.messages = messages;
         this.configManager = configManager;
         this.adminService = adminService;
+        this.landMenu = landMenu;
+        this.landVisitListener = landVisitListener;
     }
 
     @Override
@@ -257,6 +264,9 @@ public final class LandAdminCommand implements TabExecutor {
         }
         messages.reload();
         api.getLandTypeAPI().reload();
+        api.reloadEconomy();
+        landMenu.reload();
+        landVisitListener.refresh();
         messages.send(sender, "general.reload_success");
     }
 

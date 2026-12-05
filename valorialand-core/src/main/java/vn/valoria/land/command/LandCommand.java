@@ -9,6 +9,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import vn.valoria.land.api.model.Land;
 import vn.valoria.land.localization.MessageService;
 import vn.valoria.land.service.ValoriaLandApiImpl;
+import vn.valoria.land.gui.LandMenu;
 
 import java.util.ArrayList;
 import java.util.Locale;
@@ -23,11 +24,13 @@ public final class LandCommand implements TabExecutor {
     private final JavaPlugin plugin;
     private final ValoriaLandApiImpl api;
     private final MessageService messages;
+    private final LandMenu landMenu;
 
-    public LandCommand(JavaPlugin plugin, ValoriaLandApiImpl api, MessageService messages) {
+    public LandCommand(JavaPlugin plugin, ValoriaLandApiImpl api, MessageService messages, LandMenu landMenu) {
         this.plugin = plugin;
         this.api = api;
         this.messages = messages;
+        this.landMenu = landMenu;
     }
 
     @Override
@@ -43,8 +46,7 @@ public final class LandCommand implements TabExecutor {
         switch (args[0].toLowerCase()) {
             case "browse" -> {
                 if (!requirePermission(player, "valorialand.browse")) return true;
-                complete(player, api.getLands(1, 54), "Browse lands", (target, lands) ->
-                        sendLandList(target, lands, "command.browse_title"));
+                landMenu.openBrowse(player, 1);
             }
             case "list", "mylands" -> {
                 if (!requirePermission(player, "valorialand.use")) return true;

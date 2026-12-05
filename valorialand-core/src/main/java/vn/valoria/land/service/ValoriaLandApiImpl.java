@@ -5,6 +5,7 @@ import org.bukkit.Location;
 import org.bukkit.plugin.java.JavaPlugin;
 import vn.valoria.land.api.*;
 import vn.valoria.land.api.model.*;
+import vn.valoria.land.configuration.ConfigManager;
 import vn.valoria.land.database.DatabaseManager;
 
 import java.sql.*;
@@ -26,11 +27,16 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     private final JavaPlugin plugin;
     private final DatabaseManager database;
+    private final ConfigManager configManager;
+    private final EconomyService economy;
     private final Set<String> landTypes = ConcurrentHashMap.newKeySet();
 
-    public ValoriaLandApiImpl(JavaPlugin plugin, DatabaseManager database) {
+    public ValoriaLandApiImpl(JavaPlugin plugin, DatabaseManager database,
+                              ConfigManager configManager, EconomyService economy) {
         this.plugin = plugin;
         this.database = database;
+        this.configManager = configManager;
+        this.economy = economy;
         landTypes.addAll(Set.of("residential", "business", "farming", "industrial"));
     }
 
@@ -110,13 +116,37 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     private Land readLand(ResultSet rs) throws SQLException {
         UUID worldId = rs.getString("world_id") == null ? null : UUID.fromString(rs.getString("world_id"));
         return new Land(
-                rs.getString("id"), rs.getString("name"), rs.getString("type"),
+                rs.getString("id"), configManager.landName(
+                        rs.getString("id"), rs.getString("name")), rs.getString("type"),
                 LandStatus.valueOf(rs.getString("status")), worldId, rs.getString("world_name"),
                 rs.getLong("area"), rs.getDouble("rental_price"), rs.getDouble("sale_price"));
     }
 
+    public void reloadEconomy() {
+        economy.reload();
+    }
+
+    public String formatAmount(double amount) {
+        return economy.format(amount);
+    }
+
     @Override
     public CompletableFuture<RentalResult> rent(UUID player, String landId) {
+        return createRentalContract(player, landId).thenCompose(result -> {
+            if (!result.success() || result.rental() == null) {
+                return CompletableFuture.completedFuture(result);
+            }
+            Rental rental = result.rental();
+            return withdraw(player, rental.price(), "rent:" + rental.id())
+                    .handle((paid, error) -> error == null && paid).thenCompose(paid -> {
+                if (paid) return CompletableFuture.completedFuture(result);
+                return cancelUnpaidRental(rental).thenApply(ignored -> new RentalResult(false,
+                        economy.isAvailable() ? "economy.insufficient_balance" : "economy.unavailable", null));
+            });
+        });
+    }
+
+    private CompletableFuture<RentalResult> createRentalContract(UUID player, String landId) {
         return CompletableFuture.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
@@ -208,8 +238,64 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
         });
     }
 
+    private CompletableFuture<Void> cancelUnpaidRental(Rental rental) {
+        return CompletableFuture.runAsync(() -> {
+            try (Connection connection = database.getConnection()) {
+                connection.setAutoCommit(false);
+                try (PreparedStatement cancel = connection.prepareStatement(
+                             "UPDATE rentals SET status='CANCELLED' WHERE id=? AND status='ACTIVE'");
+                     PreparedStatement removeContract = connection.prepareStatement(
+                             "DELETE FROM land_active_contracts WHERE land_id=? AND contract_id=?");
+                     PreparedStatement releaseLand = connection.prepareStatement(
+                             "UPDATE lands SET status='AVAILABLE' WHERE id=? AND status='RENTED'")) {
+                    cancel.setString(1, rental.id().toString());
+                    if (cancel.executeUpdate() != 1) {
+                        connection.rollback();
+                        throw new SQLException("Could not cancel unpaid rental " + rental.id());
+                    }
+                    removeContract.setString(1, rental.landId());
+                    removeContract.setString(2, rental.id().toString());
+                    removeContract.executeUpdate();
+                    releaseLand.setString(1, rental.landId());
+                    releaseLand.executeUpdate();
+                    connection.commit();
+                } catch (SQLException exception) {
+                    connection.rollback();
+                    throw exception;
+                }
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Could not roll back unpaid rental: " + exception.getMessage());
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
     @Override
     public CompletableFuture<RentalResult> renew(UUID player, String landId, int days) {
+        return getRental(landId).thenCompose(optional -> {
+            if (optional.isEmpty() || !optional.get().tenant().equals(player)
+                    || optional.get().status() != RentalStatus.ACTIVE) {
+                return renewContract(player, landId, days);
+            }
+            Rental rental = optional.get();
+            String paymentId = UUID.randomUUID().toString();
+            return withdraw(player, rental.price(), "renew:" + paymentId)
+                    .handle((paid, error) -> error == null && paid).thenCompose(paid -> {
+                if (!paid) {
+                    return CompletableFuture.completedFuture(new RentalResult(false,
+                            economy.isAvailable() ? "economy.insufficient_balance" : "economy.unavailable", null));
+                }
+                return renewContract(player, landId, days).thenCompose(result -> {
+                    if (result.success()) return CompletableFuture.completedFuture(result);
+                    return deposit(player, rental.price(), "renew-refund:" + paymentId)
+                            .handle((refunded, error) -> error == null && refunded).thenApply(refunded -> refunded ? result
+                                    : new RentalResult(false, "economy.refund_failed", null));
+                });
+            });
+        });
+    }
+
+    private CompletableFuture<RentalResult> renewContract(UUID player, String landId, int days) {
         return CompletableFuture.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 String rentalId;
@@ -273,6 +359,21 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     @Override
     public CompletableFuture<OwnershipResult> purchase(UUID player, String landId) {
+        return createOwnership(player, landId).thenCompose(result -> {
+            if (!result.success() || result.ownership() == null) {
+                return CompletableFuture.completedFuture(result);
+            }
+            Ownership ownership = result.ownership();
+            return withdraw(player, ownership.purchasePrice(), "purchase:" + ownership.id())
+                    .handle((paid, error) -> error == null && paid).thenCompose(paid -> {
+                if (paid) return CompletableFuture.completedFuture(result);
+                return cancelUnpaidOwnership(ownership).thenApply(ignored -> new OwnershipResult(false,
+                        economy.isAvailable() ? "economy.insufficient_balance" : "economy.unavailable", null));
+            });
+        });
+    }
+
+    private CompletableFuture<OwnershipResult> createOwnership(UUID player, String landId) {
         return CompletableFuture.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
@@ -349,6 +450,38 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
             } catch (SQLException exception) {
                 plugin.getLogger().warning("Purchase failed: " + exception.getMessage());
                 return new OwnershipResult(false, "general.error", null);
+            }
+        });
+    }
+
+    private CompletableFuture<Void> cancelUnpaidOwnership(Ownership ownership) {
+        return CompletableFuture.runAsync(() -> {
+            try (Connection connection = database.getConnection()) {
+                connection.setAutoCommit(false);
+                try (PreparedStatement cancel = connection.prepareStatement(
+                             "UPDATE ownerships SET status='CANCELLED' WHERE id=? AND status='ACTIVE'");
+                     PreparedStatement removeContract = connection.prepareStatement(
+                             "DELETE FROM land_active_contracts WHERE land_id=? AND contract_id=?");
+                     PreparedStatement releaseLand = connection.prepareStatement(
+                             "UPDATE lands SET status='AVAILABLE' WHERE id=? AND status='OWNED'")) {
+                    cancel.setString(1, ownership.id().toString());
+                    if (cancel.executeUpdate() != 1) {
+                        connection.rollback();
+                        throw new SQLException("Could not cancel unpaid purchase " + ownership.id());
+                    }
+                    removeContract.setString(1, ownership.landId());
+                    removeContract.setString(2, ownership.id().toString());
+                    removeContract.executeUpdate();
+                    releaseLand.setString(1, ownership.landId());
+                    releaseLand.executeUpdate();
+                    connection.commit();
+                } catch (SQLException exception) {
+                    connection.rollback();
+                    throw exception;
+                }
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Could not roll back unpaid purchase: " + exception.getMessage());
+                throw new CompletionException(exception);
             }
         });
     }
@@ -611,12 +744,12 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     @Override
     public CompletableFuture<Boolean> withdraw(UUID player, double amount, String idempotencyKey) {
-        return CompletableFuture.completedFuture(true);
+        return economy.withdraw(player, amount, idempotencyKey);
     }
 
     @Override
     public CompletableFuture<Boolean> deposit(UUID player, double amount, String idempotencyKey) {
-        return CompletableFuture.completedFuture(true);
+        return economy.deposit(player, amount, idempotencyKey);
     }
 
     @Override

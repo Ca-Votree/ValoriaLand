@@ -32,6 +32,28 @@ GitHub build JAR names include the Actions run number and short commit hash:
 
 Member-management and transfer commands act on a land the player owns or rents. If the player has multiple lands, include its ID. Member and transfer targets must be online. Transfers happen immediately; abandoning a land releases it for others.
 
+## Inventory GUI, economy, and land notices
+
+`/land browse` opens the inventory menu. Edit `plugins/ValoriaLand/gui/menu.yml` to change the title, size, item slots, materials, names, lore, and detail-menu buttons. The `localized.vi_VN` section customizes Vietnamese labels. Apply menu changes with `/landadmin reload`.
+
+Choose the transaction provider in `plugins/ValoriaLand/config.yml`:
+
+```yaml
+economy:
+  provider: VAULT # VAULT or NONE
+```
+
+`VAULT` requires Vault and a registered Vault Economy provider. If either is missing, rent, renew, and purchase transactions are blocked; they do not silently become free. `NONE` explicitly disables charges and makes those actions free.
+
+Set display names by land ID in the same config:
+
+```yaml
+land-names:
+  plot_alpha: "North Garden"
+```
+
+Configure visitor/owner notifications with `land-notices.enabled` and `land-notices.notify-owner`. Edit the `land.entered`, `land.exited`, `land.owner_entered`, and `land.owner_exited` templates in `messages/vi_VN.yml` or `messages/en_US.yml`. Available placeholders are `{land}`, `{owner}`, and `{player}`. Region names and ownership are refreshed periodically and on `/landadmin reload`.
+
 ## Administration commands
 
 Operators can create and manage lands without WorldEdit or another land plugin:

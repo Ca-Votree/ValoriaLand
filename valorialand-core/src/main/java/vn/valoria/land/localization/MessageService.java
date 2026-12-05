@@ -24,7 +24,7 @@ public final class MessageService {
     private final NamespacedKey languageKey;
     private final NamespacedKey languageDefaultKey;
     private final Map<String, YamlConfiguration> languages = new HashMap<>();
-    private YamlConfiguration fallbackLanguage;
+    private final Map<String, YamlConfiguration> bundledLanguages = new HashMap<>();
 
     public MessageService(JavaPlugin plugin, ConfigManager configManager) {
         this.plugin = plugin;
@@ -36,21 +36,34 @@ public final class MessageService {
 
     public synchronized void reload() {
         languages.clear();
+        bundledLanguages.clear();
+        bundledLanguages.put("vi_VN", loadBundled("vi_VN"));
+        bundledLanguages.put("en_US", loadBundled("en_US"));
         load("vi_VN");
         load("en_US");
-        try (InputStream input = plugin.getResource("messages/en_US.yml")) {
-            if (input == null) throw new IllegalStateException("Bundled English messages are missing.");
-            fallbackLanguage = YamlConfiguration.loadConfiguration(
-                    new InputStreamReader(input, StandardCharsets.UTF_8));
-        } catch (IOException exception) {
-            throw new IllegalStateException("Could not load bundled English messages.", exception);
-        }
     }
 
     private void load(String language) {
         File file = new File(plugin.getDataFolder(), "messages/" + language + ".yml");
         if (!file.exists()) plugin.saveResource("messages/" + language + ".yml", false);
-        languages.put(language, YamlConfiguration.loadConfiguration(file));
+        YamlConfiguration bundle = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration defaults = bundledLanguages.get(language);
+        for (String key : defaults.getKeys(true)) {
+            if (!defaults.isConfigurationSection(key) && !bundle.contains(key)) {
+                bundle.set(key, defaults.get(key));
+            }
+        }
+        languages.put(language, bundle);
+    }
+
+    private YamlConfiguration loadBundled(String language) {
+        try (InputStream input = plugin.getResource("messages/" + language + ".yml")) {
+            if (input == null) throw new IllegalStateException("Bundled messages are missing: " + language);
+            return YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(input, StandardCharsets.UTF_8));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not load bundled messages: " + language, exception);
+        }
     }
 
     public String get(Player player, String key) {
@@ -66,7 +79,6 @@ public final class MessageService {
 
     private String getFromBundle(YamlConfiguration bundle, String key) {
         String template = bundle == null ? null : bundle.getString(key);
-        if (template == null && fallbackLanguage != null) template = fallbackLanguage.getString(key);
         return template == null ? key : template;
     }
 

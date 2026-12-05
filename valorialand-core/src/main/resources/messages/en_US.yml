@@ -21,6 +21,14 @@ land:
   not_owner: "You do not own or rent this land."
   unavailable: "This land cannot be transferred."
   abandon_success: "You have abandoned the land."
+  entered: "<green>You entered <white>{land}</white>, owned by {owner}."
+  exited: "<yellow>You left <white>{land}</white>, owned by {owner}."
+  owner_entered: "<green>{player} entered your land <white>{land}</white>."
+  owner_exited: "<yellow>{player} left your land <white>{land}</white>."
+economy:
+  unavailable: "The configured economy provider is unavailable; this transaction was blocked."
+  insufficient_balance: "You do not have enough balance for this transaction."
+  refund_failed: "The operation failed and the payment refund could not be completed. Contact an administrator."
 members:
   title: "Members of {land_id}:"
   empty: "There are no members."

@@ -7,9 +7,10 @@ import org.bukkit.plugin.RegisteredServiceProvider;
 
 import java.util.UUID;
 
-public final class VaultEconomyAdapter {
+public final class VaultEconomyAdapter implements EconomyAdapter {
     private Economy economy;
 
+    @Override
     public boolean connect() {
         RegisteredServiceProvider<Economy> provider =
                 Bukkit.getServicesManager().getRegistration(Economy.class);
@@ -18,12 +19,14 @@ public final class VaultEconomyAdapter {
         return economy != null;
     }
 
+    @Override
     public boolean withdraw(UUID player, double amount) {
         if (economy == null) return false;
         OfflinePlayer offline = Bukkit.getOfflinePlayer(player);
         return economy.has(offline, amount) && economy.withdrawPlayer(offline, amount).transactionSuccess();
     }
 
+    @Override
     public boolean deposit(UUID player, double amount) {
         if (economy == null) return false;
         return economy.depositPlayer(Bukkit.getOfflinePlayer(player), amount).transactionSuccess();
@@ -31,5 +34,10 @@ public final class VaultEconomyAdapter {
 
     public double balance(UUID player) {
         return economy == null ? 0 : economy.getBalance(Bukkit.getOfflinePlayer(player));
+    }
+
+    @Override
+    public String format(double amount) {
+        return economy == null ? Double.toString(amount) : economy.format(amount);
     }
 }

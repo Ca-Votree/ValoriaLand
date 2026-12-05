@@ -15,6 +15,13 @@ modules:
   transfer: true
   gui: true
   placeholderapi: true
+economy:
+  provider: VAULT
+land-names: {}
+# Map land IDs to display names, for example plot_alpha: "North Garden".
+land-notices:
+  enabled: true
+  notify-owner: true
 database:
   type: SQLITE
   mysql:

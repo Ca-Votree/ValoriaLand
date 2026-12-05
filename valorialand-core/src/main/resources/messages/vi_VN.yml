@@ -21,6 +21,14 @@ land:
   not_owner: "Bạn không sở hữu hoặc thuê lô đất này."
   unavailable: "Lô đất này không thể chuyển nhượng."
   abandon_success: "Bạn đã từ bỏ lô đất."
+  entered: "<green>Bạn đã vào <white>{land}</white>, thuộc sở hữu của {owner}."
+  exited: "<yellow>Bạn đã rời <white>{land}</white>, thuộc sở hữu của {owner}."
+  owner_entered: "<green>{player} đã vào đất <white>{land}</white> của bạn."
+  owner_exited: "<yellow>{player} đã rời đất <white>{land}</white> của bạn."
+economy:
+  unavailable: "Nhà cung cấp kinh tế được cấu hình không khả dụng; giao dịch đã bị chặn."
+  insufficient_balance: "Bạn không đủ số dư cho giao dịch này."
+  refund_failed: "Giao dịch thất bại và không thể hoàn tiền. Hãy liên hệ quản trị viên."
 members:
   title: "Thành viên của {land_id}:"
   empty: "Chưa có thành viên nào."
