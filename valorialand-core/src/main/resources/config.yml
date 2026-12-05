@@ -6,6 +6,9 @@ language:
   default: vi_VN
   player-selectable: true
   fallback: en_US
+  supported:
+    - vi_VN
+    - en_US
 modules:
   rental: true
   ownership: true

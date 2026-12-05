@@ -1,18 +1,23 @@
 package vn.valoria.land.command;
 
+import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
-import vn.valoria.land.api.RentalResult;
-import vn.valoria.land.api.OwnershipResult;
+import vn.valoria.land.api.model.Land;
 import vn.valoria.land.localization.MessageService;
 import vn.valoria.land.service.ValoriaLandApiImpl;
 
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 
 public final class LandCommand implements TabExecutor {
     private final JavaPlugin plugin;
@@ -32,44 +37,317 @@ public final class LandCommand implements TabExecutor {
             return true;
         }
         if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
-            player.sendMessage("/land browse | info <id> | rent <id> | renew <id> | buy <id> | list");
+            messages.send(player, "command.help");
             return true;
         }
         switch (args[0].toLowerCase()) {
-            case "browse", "list" -> api.getLands(1, 54).thenAcceptAsync(lands ->
-                    player.sendMessage("Available lands: " + lands.size()), plugin.getServer().getScheduler().getMainThreadExecutor(plugin));
+            case "browse" -> {
+                if (!requirePermission(player, "valorialand.browse")) return true;
+                complete(player, api.getLands(1, 54), "Browse lands", (target, lands) ->
+                        sendLandList(target, lands, "command.browse_title"));
+            }
+            case "list", "mylands" -> {
+                if (!requirePermission(player, "valorialand.use")) return true;
+                complete(player, api.getPlayerLands(player.getUniqueId()), "List player lands", (target, lands) ->
+                        sendLandList(target, lands, "command.list_title"));
+            }
             case "info" -> {
-                if (args.length < 2) return false;
-                api.getLand(args[1]).thenAcceptAsync(optional ->
-                        player.sendMessage(optional.map(Object::toString).orElse("Land not found")),
-                        plugin.getServer().getScheduler().getMainThreadExecutor(plugin));
+                if (!requirePermission(player, "valorialand.browse")) return true;
+                if (args.length < 2) return usage(player, "/land info <id>");
+                complete(player, api.getLand(args[1]), "Look up land", (target, optional) ->
+                        optional.ifPresentOrElse(
+                                land -> messages.send(target, "command.land_info", Map.of(
+                                        "id", land.id(),
+                                        "name", land.name(),
+                                        "type", land.type(),
+                                        "status", land.status().name(),
+                                        "area", Long.toString(land.area()),
+                                        "rental_price", Double.toString(land.rentalPrice()),
+                                        "sale_price", Double.toString(land.salePrice()))),
+                                () -> messages.send(target, "general.unknown_land")));
             }
             case "rent" -> {
-                if (args.length < 2) return false;
-                api.rent(player.getUniqueId(), args[1]).thenAcceptAsync(result ->
-                                messages.send(player, result.messageKey(), Map.of("land_id", args[1])),
-                        plugin.getServer().getScheduler().getMainThreadExecutor(plugin));
+                if (!requirePermission(player, "valorialand.rent")) return true;
+                if (args.length < 2) return usage(player, "/land rent <id>");
+                complete(player, api.rent(player.getUniqueId(), args[1]), "Rent land", (target, result) ->
+                        messages.send(target, result.messageKey(), Map.of("land_id", args[1])));
             }
             case "renew" -> {
-                if (args.length < 2) return false;
-                api.renew(player.getUniqueId(), args[1], 30).thenAcceptAsync(result ->
-                                messages.send(player, result.messageKey()),
-                        plugin.getServer().getScheduler().getMainThreadExecutor(plugin));
+                if (!requirePermission(player, "valorialand.renew")) return true;
+                if (args.length < 2) return usage(player, "/land renew <id>");
+                complete(player, api.renew(player.getUniqueId(), args[1], 30), "Renew rental", (target, result) ->
+                        messages.send(target, result.messageKey()));
             }
             case "buy" -> {
-                if (args.length < 2) return false;
-                api.purchase(player.getUniqueId(), args[1]).thenAcceptAsync(result ->
-                                messages.send(player, result.messageKey(), Map.of("land_id", args[1])),
-                        plugin.getServer().getScheduler().getMainThreadExecutor(plugin));
+                if (!requirePermission(player, "valorialand.buy")) return true;
+                if (args.length < 2) return usage(player, "/land buy <id>");
+                complete(player, api.purchase(player.getUniqueId(), args[1]), "Purchase land", (target, result) ->
+                        messages.send(target, result.messageKey(), Map.of("land_id", args[1])));
             }
-            default -> player.sendMessage("Unknown /land command.");
+            case "abandon" -> {
+                if (!requirePermission(player, "valorialand.use")) return true;
+                if (args.length < 2) return usage(player, "/land abandon <id>");
+                complete(player, api.abandon(player.getUniqueId(), args[1]), "Abandon land", (target, result) ->
+                        messages.send(target, result.messageKey()));
+            }
+            case "members" -> {
+                if (!requirePermission(player, "valorialand.manage")) return true;
+                if (args.length > 2) return usage(player, "/land members [land_id]");
+                selectManagedLand(player, args.length == 2 ? args[1] : null, "/land members <land_id>",
+                        landId -> complete(player, api.getLandMembers(player.getUniqueId(), landId),
+                                "List land members", (target, result) -> {
+                                    if (!result.authorized()) {
+                                        messages.send(target, "land.not_owner");
+                                        return;
+                                    }
+                                    messages.send(target, "members.title", Map.of("land_id", landId));
+                                    if (result.members().isEmpty()) {
+                                        messages.send(target, "members.empty");
+                                        return;
+                                    }
+                                    result.members().forEach(member -> messages.send(target, "members.entry", Map.of(
+                                            "player", displayName(member.playerId()),
+                                            "role", member.role())));
+                                }));
+            }
+            case "add", "trust", "remove", "untrust" -> {
+                if (!requirePermission(player, "valorialand.manage")) return true;
+                if (args.length < 2 || args.length > 3) {
+                    return usage(player, "/land " + args[0] + " <player> [land_id]");
+                }
+                Player target = findOnlinePlayer(args[1]);
+                String landId = args.length == 3 ? args[2] : null;
+                if (target == null && args.length == 3) {
+                    landId = args[1];
+                    target = findOnlinePlayer(args[2]);
+                }
+                if (target == null) {
+                    messages.send(player, "general.player_not_found");
+                    return true;
+                }
+                Player member = target;
+                String action = args[0].toLowerCase(Locale.ROOT);
+                boolean remove = action.equals("remove") || action.equals("untrust");
+                String role = action.equals("trust") ? "TRUSTED" : "MEMBER";
+                runMemberAction(player, member, landId, remove, role, action);
+            }
+            case "role" -> {
+                if (!requirePermission(player, "valorialand.manage")) return true;
+                if (args.length < 3 || args.length > 4) {
+                    return usage(player, "/land role <player> <role> [land_id]");
+                }
+                Player target = findOnlinePlayer(args[1]);
+                String landId = args.length == 4 ? args[3] : null;
+                String role = args[2].toUpperCase(Locale.ROOT);
+                if (target == null && args.length == 4) {
+                    landId = args[1];
+                    target = findOnlinePlayer(args[2]);
+                    role = args[3].toUpperCase(Locale.ROOT);
+                }
+                if (target == null) {
+                    messages.send(player, "general.player_not_found");
+                    return true;
+                }
+                if (!Set.of("MEMBER", "TRUSTED", "VISITOR").contains(role)) {
+                    messages.send(player, "members.invalid_role");
+                    return true;
+                }
+                runMemberAction(player, target, landId, false, role, "role");
+            }
+            case "transfer" -> {
+                if (!requirePermission(player, "valorialand.transfer")) return true;
+                if (args.length < 2 || args.length > 3) {
+                    return usage(player, "/land transfer <player> [land_id]");
+                }
+                Player target = findOnlinePlayer(args[1]);
+                String landId = args.length == 3 ? args[2] : null;
+                if (target == null && args.length == 3) {
+                    landId = args[1];
+                    target = findOnlinePlayer(args[2]);
+                }
+                if (target == null) {
+                    messages.send(player, "general.player_not_found");
+                    return true;
+                }
+                Player recipient = target;
+                selectManagedLand(player, landId, "/land transfer <land_id> <player>",
+                        selectedLand -> complete(player, api.getLand(selectedLand), "Check land transfer", (owner, optional) ->
+                                optional.ifPresentOrElse(land -> {
+                                    CompletableFuture<vn.valoria.land.api.TransferResult> transfer =
+                                            switch (land.status()) {
+                                                case RENTED -> api.transferRental(owner.getUniqueId(),
+                                                        recipient.getUniqueId(), selectedLand);
+                                                case OWNED -> api.transferOwnership(owner.getUniqueId(),
+                                                        recipient.getUniqueId(), selectedLand);
+                                                default -> null;
+                                            };
+                                    if (transfer == null) {
+                                        messages.send(owner, "land.unavailable");
+                                    } else {
+                                        complete(owner, transfer, "Transfer land", (senderPlayer, result) ->
+                                                messages.send(senderPlayer, result.messageKey()));
+                                    }
+                                }, () -> messages.send(owner, "general.unknown_land"))));
+            }
+            case "language" -> {
+                if (!requirePermission(player, "valorialand.use")) return true;
+                if (!messages.playerSelectableLanguage()) {
+                    messages.send(player, "language.disabled");
+                } else if (args.length == 1) {
+                    messages.send(player, "language.current", Map.of("language", messages.language(player)));
+                    messages.send(player, "language.available",
+                            Map.of("languages", String.join(", ", messages.supportedLanguages())));
+                } else if (args.length == 2 && messages.setLanguage(player, args[1])) {
+                    messages.send(player, "language.changed", Map.of("language", args[1]));
+                } else {
+                    messages.send(player, "language.invalid",
+                            Map.of("languages", String.join(", ", messages.supportedLanguages())));
+                }
+            }
+            default -> messages.send(player, "command.unknown");
         }
         return true;
     }
 
+    private void runMemberAction(Player actor, Player member, String requestedLandId,
+                                 boolean remove, String role, String action) {
+        selectManagedLand(actor, requestedLandId,
+                "/land " + action + " <land_id> <player>",
+                landId -> {
+                    if (remove) {
+                        complete(actor, api.removeLandMember(actor.getUniqueId(), member.getUniqueId(), landId),
+                                "Remove land member", (target, result) ->
+                                        messages.send(target, result.messageKey(), Map.of("player", member.getName())));
+                    } else if (action.equals("role")) {
+                        complete(actor, api.updateLandMemberRole(
+                                        actor.getUniqueId(), member.getUniqueId(), landId, role),
+                                "Update land member role", (target, result) ->
+                                        messages.send(target, result.messageKey(),
+                                                Map.of("player", member.getName(), "role", role)));
+                    } else {
+                        complete(actor, api.setLandMember(actor.getUniqueId(), member.getUniqueId(), landId, role),
+                                "Set land member", (target, result) ->
+                                        messages.send(target, result.messageKey(),
+                                                Map.of("player", member.getName(), "role", role)));
+                    }
+                });
+    }
+
+    private void selectManagedLand(Player player, String requestedLandId, String usage,
+                                   java.util.function.Consumer<String> action) {
+        complete(player, api.getPlayerLands(player.getUniqueId()), "Resolve player land", (target, lands) -> {
+            if (requestedLandId != null) {
+                Land selected = lands.stream()
+                        .filter(land -> land.id().equalsIgnoreCase(requestedLandId))
+                        .findFirst().orElse(null);
+                if (selected == null) {
+                    messages.send(player, "land.not_owner");
+                    return;
+                }
+                action.accept(selected.id());
+            } else if (lands.size() == 1) {
+                action.accept(lands.get(0).id());
+            } else if (lands.isEmpty()) {
+                messages.send(target, "command.no_lands");
+            } else {
+                messages.send(target, "command.select_land", Map.of("usage", usage));
+            }
+        });
+    }
+
+    private String displayName(UUID playerId) {
+        String name = Bukkit.getOfflinePlayer(playerId).getName();
+        return name == null ? playerId.toString() : name;
+    }
+
+    private Player findOnlinePlayer(String name) {
+        return plugin.getServer().getOnlinePlayers().stream()
+                .filter(player -> player.getName().equalsIgnoreCase(name))
+                .findFirst().orElse(null);
+    }
+
+    private boolean requirePermission(Player player, String permission) {
+        if (player.hasPermission(permission)) return true;
+        messages.send(player, "general.no_permission");
+        return false;
+    }
+
+    private boolean usage(Player player, String usage) {
+        messages.send(player, "command.usage", Map.of("usage", usage));
+        return true;
+    }
+
+    private void sendLandList(Player player, List<Land> lands, String titleKey) {
+        messages.send(player, titleKey, Map.of("count", Integer.toString(lands.size())));
+        if (lands.isEmpty()) {
+            messages.send(player, "command.no_lands");
+            return;
+        }
+        for (Land land : lands) {
+            messages.send(player, "command.land_entry", Map.of(
+                    "id", land.id(),
+                    "name", land.name(),
+                    "status", land.status().name()));
+        }
+    }
+
+    private <T> void complete(Player player, CompletableFuture<T> future, String operation,
+                              BiConsumer<Player, T> action) {
+        future.whenCompleteAsync((result, error) -> {
+            if (!player.isOnline()) return;
+            if (error != null) {
+                plugin.getLogger().warning(operation + " failed: " + error.getMessage());
+                messages.send(player, "general.error");
+                return;
+            }
+            action.accept(player, result);
+        }, plugin.getServer().getScheduler().getMainThreadExecutor(plugin));
+    }
+
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length == 1) return List.of("help", "browse", "info", "rent", "renew", "buy", "list");
-        return new ArrayList<>();
+        if (args.length == 1) {
+            List<String> suggestions = new ArrayList<>(List.of("help"));
+            if (sender.hasPermission("valorialand.browse")) {
+                suggestions.addAll(List.of("browse", "info"));
+            }
+            if (sender.hasPermission("valorialand.use")) {
+                suggestions.addAll(List.of("list", "mylands", "language", "abandon"));
+            }
+            if (sender.hasPermission("valorialand.rent")) suggestions.addAll(List.of("rent", "renew"));
+            if (sender.hasPermission("valorialand.buy")) suggestions.add("buy");
+            if (sender.hasPermission("valorialand.manage")) {
+                suggestions.addAll(List.of("members", "add", "remove", "trust", "untrust", "role"));
+            }
+            if (sender.hasPermission("valorialand.transfer")) suggestions.add("transfer");
+            String prefix = args[0].toLowerCase(Locale.ROOT);
+            suggestions.removeIf(suggestion -> !suggestion.startsWith(prefix));
+            return suggestions;
+        }
+        String subcommand = args[0].toLowerCase(Locale.ROOT);
+        if (args.length == 2 && subcommand.equals("language")) {
+            return messages.supportedLanguages();
+        }
+        if (subcommand.equals("role") && args.length == 3 && findOnlinePlayer(args[1]) != null) {
+            String prefix = args[2].toUpperCase(Locale.ROOT);
+            return List.of("MEMBER", "TRUSTED", "VISITOR").stream()
+                    .filter(role -> role.startsWith(prefix))
+                    .toList();
+        }
+        boolean memberCommand = Set.of("add", "remove", "trust", "untrust", "role").contains(subcommand);
+        boolean permitted = memberCommand
+                ? sender.hasPermission("valorialand.manage")
+                : subcommand.equals("transfer") && sender.hasPermission("valorialand.transfer");
+        boolean targetArgument = args.length == 2
+                || args.length == 3 && memberCommand
+                && findOnlinePlayer(args[1]) == null;
+        if (targetArgument && permitted) {
+            String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
+            return plugin.getServer().getOnlinePlayers().stream()
+                    .map(Player::getName)
+                    .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                    .toList();
+        }
+        return List.of();
     }
 }

@@ -4,6 +4,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
+import java.util.List;
 import java.util.logging.Level;
 
 public final class ConfigManager {
@@ -46,5 +47,14 @@ public final class ConfigManager {
 
     public String defaultLanguage() {
         return config().getString("language.default", "vi_VN");
+    }
+
+    public boolean playerSelectableLanguage() {
+        return config().getBoolean("language.player-selectable", true);
+    }
+
+    public List<String> supportedLanguages() {
+        List<String> supported = config().getStringList("language.supported");
+        return supported.isEmpty() ? List.of("vi_VN", "en_US") : List.copyOf(supported);
     }
 }

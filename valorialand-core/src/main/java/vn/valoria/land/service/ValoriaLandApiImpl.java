@@ -11,10 +11,19 @@ import java.sql.*;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, RentalAPI, OwnershipAPI,
         TransferAPI, PermissionAPI, EconomyAPI, TransactionAPI, LandTypeAPI {
+    public record LandMember(UUID playerId, String role) {}
+    public record LandActionResult(boolean success, String messageKey) {}
+    public record LandMembersResult(boolean authorized, List<LandMember> members) {
+        public LandMembersResult {
+            members = List.copyOf(members);
+        }
+    }
+
     private final JavaPlugin plugin;
     private final DatabaseManager database;
     private final Set<String> landTypes = ConcurrentHashMap.newKeySet();
@@ -46,7 +55,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                 }
             } catch (SQLException exception) {
                 plugin.getLogger().warning("Land lookup failed: " + exception.getMessage());
-                return Optional.empty();
+                throw new CompletionException(exception);
             }
         });
     }
@@ -70,6 +79,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                 }
             } catch (SQLException exception) {
                 plugin.getLogger().warning("Player land lookup failed: " + exception.getMessage());
+                throw new CompletionException(exception);
             }
             return lands;
         });
@@ -91,6 +101,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                 }
             } catch (SQLException exception) {
                 plugin.getLogger().warning("Land list failed: " + exception.getMessage());
+                throw new CompletionException(exception);
             }
             return lands;
         });
@@ -109,58 +120,82 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
         return CompletableFuture.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
-                try (PreparedStatement lock = connection.prepareStatement(
-                        "SELECT status,rental_price FROM lands WHERE id=?");
-                     PreparedStatement active = connection.prepareStatement(
-                             "SELECT 1 FROM land_active_contracts WHERE land_id=?");
-                     PreparedStatement insert = connection.prepareStatement("""
-                             INSERT INTO rentals(id,land_id,tenant_uuid,startS_at,expires_at,price,deposit,status)
-                             VALUES(?,?,?,?,?,?,?,?)
-                             """.replace("startS_at", "starts_at"))) {
-                    lock.setString(1, landId);
-                    try (ResultSet rs = lock.executeQuery()) {
-                        if (!rs.next()) return new RentalResult(false, "general.unknown_land", null);
-                        if (rs.getString("status").equals("OWNED") || rs.getString("status").equals("RENTED")) {
-                            return new RentalResult(false, "rental.already_active", null);
+                try {
+                    try (PreparedStatement lock = connection.prepareStatement(
+                            "SELECT status FROM lands WHERE id=?");
+                         PreparedStatement active = connection.prepareStatement(
+                                 "SELECT 1 FROM land_active_contracts WHERE land_id=?")) {
+                        lock.setString(1, landId);
+                        try (ResultSet rs = lock.executeQuery()) {
+                            if (!rs.next()) return new RentalResult(false, "general.unknown_land", null);
+                            if (!"AVAILABLE".equals(rs.getString("status"))) {
+                                return new RentalResult(false, "rental.already_active", null);
+                            }
+                        }
+                        active.setString(1, landId);
+                        try (ResultSet rs = active.executeQuery()) {
+                            if (rs.next()) return new RentalResult(false, "rental.already_active", null);
                         }
                     }
-                    active.setString(1, landId);
-                    try (ResultSet rs = active.executeQuery()) {
-                        if (rs.next()) return new RentalResult(false, "rental.already_active", null);
-                    }
+
                     UUID rentalId = UUID.randomUUID();
                     Instant now = Instant.now();
                     int defaultDays = plugin.getConfig().getInt("duration.default-days", 30);
-                    insert.setString(1, rentalId.toString());
-                    insert.setString(2, landId);
-                    insert.setString(3, player.toString());
-                    insert.setLong(4, now.toEpochMilli());
-                    insert.setLong(5, now.plusSeconds(defaultDays * 86400L).toEpochMilli());
-                    insert.setDouble(6, 0);
-                    insert.setDouble(7, 0);
-                    insert.setString(8, "ACTIVE");
-                    insert.executeUpdate();
-                    try (PreparedStatement contract = connection.prepareStatement(
-                            "INSERT OR REPLACE INTO land_active_contracts(land_id,contract_type,contract_id) VALUES(?,?,?)");
-                         PreparedStatement update = connection.prepareStatement(
+                    long expiresAt = now.plusSeconds(defaultDays * 86400L).toEpochMilli();
+                    int reused;
+                    try (PreparedStatement update = connection.prepareStatement("""
+                            UPDATE rentals
+                            SET id=?,tenant_uuid=?,starts_at=?,expires_at=?,price=0,deposit=0,status='ACTIVE'
+                            WHERE land_id=? AND status<>'ACTIVE'
+                            """)) {
+                        update.setString(1, rentalId.toString());
+                        update.setString(2, player.toString());
+                        update.setLong(3, now.toEpochMilli());
+                        update.setLong(4, expiresAt);
+                        update.setString(5, landId);
+                        reused = update.executeUpdate();
+                    }
+                    if (reused == 0) {
+                        try (PreparedStatement insert = connection.prepareStatement("""
+                                INSERT INTO rentals(id,land_id,tenant_uuid,starts_at,expires_at,price,deposit,status)
+                                VALUES(?,?,?,?,?,?,?,?)
+                                """)) {
+                            insert.setString(1, rentalId.toString());
+                            insert.setString(2, landId);
+                            insert.setString(3, player.toString());
+                            insert.setLong(4, now.toEpochMilli());
+                            insert.setLong(5, expiresAt);
+                            insert.setDouble(6, 0);
+                            insert.setDouble(7, 0);
+                            insert.setString(8, "ACTIVE");
+                            insert.executeUpdate();
+                        }
+                    }
+                    try (PreparedStatement deleteContract = connection.prepareStatement(
+                            "DELETE FROM land_active_contracts WHERE land_id=?");
+                         PreparedStatement contract = connection.prepareStatement(
+                                 "INSERT INTO land_active_contracts(land_id,contract_type,contract_id) VALUES(?,?,?)");
+                         PreparedStatement updateLand = connection.prepareStatement(
                                  "UPDATE lands SET status='RENTED' WHERE id=?")) {
+                        deleteContract.setString(1, landId);
+                        deleteContract.executeUpdate();
                         contract.setString(1, landId);
                         contract.setString(2, "RENTAL");
                         contract.setString(3, rentalId.toString());
                         contract.executeUpdate();
-                        update.setString(1, landId);
-                        update.executeUpdate();
+                        updateLand.setString(1, landId);
+                        updateLand.executeUpdate();
                     }
                     connection.commit();
-                    Rental rental = new Rental(rentalId, landId, player, now,
-                            now.plusSeconds(defaultDays * 86400L), 0, 0, RentalStatus.ACTIVE);
-                    return new RentalResult(true, "rental.success", rental);
-                } finally {
+                    return new RentalResult(true, "rental.success", new Rental(rentalId, landId, player, now,
+                            Instant.ofEpochMilli(expiresAt), 0, 0, RentalStatus.ACTIVE));
+                } catch (SQLException exception) {
                     connection.rollback();
+                    throw exception;
                 }
             } catch (SQLException exception) {
                 plugin.getLogger().warning("Rental transaction failed: " + exception.getMessage());
-                return new RentalResult(false, "general.success", null);
+                return new RentalResult(false, "general.error", null);
             }
         });
     }
@@ -168,21 +203,41 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     @Override
     public CompletableFuture<RentalResult> renew(UUID player, String landId, int days) {
         return CompletableFuture.supplyAsync(() -> {
-            try (Connection connection = database.getConnection();
-                 PreparedStatement statement = connection.prepareStatement(
-                         "UPDATE rentals SET expires_at=? WHERE land_id=? AND tenant_uuid=? AND status='ACTIVE'")) {
-                long expires = Instant.now().plusSeconds(Math.max(1, days) * 86400L).toEpochMilli();
-                statement.setLong(1, expires);
-                statement.setString(2, landId);
-                statement.setString(3, player.toString());
-                if (statement.executeUpdate() == 1) {
-                    Rental rental = new Rental(UUID.randomUUID(), landId, player, Instant.now(),
-                            Instant.ofEpochMilli(expires), 0, 0, RentalStatus.ACTIVE);
-                    return new RentalResult(true, "general.success", rental);
+            try (Connection connection = database.getConnection()) {
+                String rentalId;
+                long startsAt;
+                long previousExpiry;
+                double price;
+                double deposit;
+                try (PreparedStatement select = connection.prepareStatement(
+                        "SELECT id,starts_at,expires_at,price,deposit FROM rentals "
+                                + "WHERE land_id=? AND tenant_uuid=? AND status='ACTIVE'")) {
+                    select.setString(1, landId);
+                    select.setString(2, player.toString());
+                    try (ResultSet rs = select.executeQuery()) {
+                        if (!rs.next()) return new RentalResult(false, "rental.expired", null);
+                        rentalId = rs.getString("id");
+                        startsAt = rs.getLong("starts_at");
+                        previousExpiry = rs.getLong("expires_at");
+                        price = rs.getDouble("price");
+                        deposit = rs.getDouble("deposit");
+                    }
                 }
-                return new RentalResult(false, "rental.expired", null);
+                long expiresAt = Math.max(Instant.now().toEpochMilli(), previousExpiry)
+                        + Math.max(1, days) * 86400_000L;
+                try (PreparedStatement update = connection.prepareStatement(
+                        "UPDATE rentals SET expires_at=? WHERE id=? AND status='ACTIVE'")) {
+                    update.setLong(1, expiresAt);
+                    update.setString(2, rentalId);
+                    if (update.executeUpdate() != 1) return new RentalResult(false, "rental.expired", null);
+                }
+                Rental rental = new Rental(UUID.fromString(rentalId), landId, player,
+                        Instant.ofEpochMilli(startsAt), Instant.ofEpochMilli(expiresAt),
+                        price, deposit, RentalStatus.ACTIVE);
+                return new RentalResult(true, "rental.renewed", rental);
             } catch (SQLException exception) {
-                return new RentalResult(false, "general.success", null);
+                plugin.getLogger().warning("Rental renewal failed: " + exception.getMessage());
+                return new RentalResult(false, "general.error", null);
             }
         });
     }
@@ -213,48 +268,75 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
         return CompletableFuture.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
-                try (PreparedStatement lock = connection.prepareStatement("SELECT status FROM lands WHERE id=?");
-                     PreparedStatement active = connection.prepareStatement("SELECT 1 FROM land_active_contracts WHERE land_id=?");
-                     PreparedStatement insert = connection.prepareStatement(
-                             "INSERT INTO ownerships(id,land_id,owner_uuid,purchase_price,purchased_at,status) VALUES(?,?,?,?,?,?)");
-                     PreparedStatement contract = connection.prepareStatement(
-                             "INSERT OR REPLACE INTO land_active_contracts(land_id,contract_type,contract_id) VALUES(?,?,?)");
-                     PreparedStatement update = connection.prepareStatement("UPDATE lands SET status='OWNED' WHERE id=?")) {
-                    lock.setString(1, landId);
-                    try (ResultSet rs = lock.executeQuery()) {
-                        if (!rs.next()) return new OwnershipResult(false, "general.unknown_land", null);
-                        if (!"AVAILABLE".equals(rs.getString("status"))) {
-                            return new OwnershipResult(false, "ownership.already_owned", null);
+                try {
+                    try (PreparedStatement lock = connection.prepareStatement("SELECT status FROM lands WHERE id=?");
+                         PreparedStatement active = connection.prepareStatement(
+                                 "SELECT 1 FROM land_active_contracts WHERE land_id=?")) {
+                        lock.setString(1, landId);
+                        try (ResultSet rs = lock.executeQuery()) {
+                            if (!rs.next()) return new OwnershipResult(false, "general.unknown_land", null);
+                            if (!"AVAILABLE".equals(rs.getString("status"))) {
+                                return new OwnershipResult(false, "ownership.already_owned", null);
+                            }
+                        }
+                        active.setString(1, landId);
+                        try (ResultSet rs = active.executeQuery()) {
+                            if (rs.next()) return new OwnershipResult(false, "ownership.already_owned", null);
                         }
                     }
-                    active.setString(1, landId);
-                    try (ResultSet rs = active.executeQuery()) {
-                        if (rs.next()) return new OwnershipResult(false, "ownership.already_owned", null);
-                    }
+
                     UUID ownershipId = UUID.randomUUID();
                     Instant now = Instant.now();
-                    insert.setString(1, ownershipId.toString());
-                    insert.setString(2, landId);
-                    insert.setString(3, player.toString());
-                    insert.setDouble(4, 0);
-                    insert.setLong(5, now.toEpochMilli());
-                    insert.setString(6, "ACTIVE");
-                    insert.executeUpdate();
-                    contract.setString(1, landId);
-                    contract.setString(2, "OWNERSHIP");
-                    contract.setString(3, ownershipId.toString());
-                    contract.executeUpdate();
-                    update.setString(1, landId);
-                    update.executeUpdate();
+                    int reused;
+                    try (PreparedStatement update = connection.prepareStatement("""
+                            UPDATE ownerships
+                            SET id=?,owner_uuid=?,purchase_price=0,purchased_at=?,status='ACTIVE'
+                            WHERE land_id=? AND status<>'ACTIVE'
+                            """)) {
+                        update.setString(1, ownershipId.toString());
+                        update.setString(2, player.toString());
+                        update.setLong(3, now.toEpochMilli());
+                        update.setString(4, landId);
+                        reused = update.executeUpdate();
+                    }
+                    if (reused == 0) {
+                        try (PreparedStatement insert = connection.prepareStatement(
+                                "INSERT INTO ownerships(id,land_id,owner_uuid,purchase_price,purchased_at,status) "
+                                        + "VALUES(?,?,?,?,?,?)")) {
+                            insert.setString(1, ownershipId.toString());
+                            insert.setString(2, landId);
+                            insert.setString(3, player.toString());
+                            insert.setDouble(4, 0);
+                            insert.setLong(5, now.toEpochMilli());
+                            insert.setString(6, "ACTIVE");
+                            insert.executeUpdate();
+                        }
+                    }
+                    try (PreparedStatement deleteContract = connection.prepareStatement(
+                            "DELETE FROM land_active_contracts WHERE land_id=?");
+                         PreparedStatement contract = connection.prepareStatement(
+                                 "INSERT INTO land_active_contracts(land_id,contract_type,contract_id) VALUES(?,?,?)");
+                         PreparedStatement updateLand = connection.prepareStatement(
+                                 "UPDATE lands SET status='OWNED' WHERE id=?")) {
+                        deleteContract.setString(1, landId);
+                        deleteContract.executeUpdate();
+                        contract.setString(1, landId);
+                        contract.setString(2, "OWNERSHIP");
+                        contract.setString(3, ownershipId.toString());
+                        contract.executeUpdate();
+                        updateLand.setString(1, landId);
+                        updateLand.executeUpdate();
+                    }
                     connection.commit();
                     return new OwnershipResult(true, "ownership.success",
                             new Ownership(ownershipId, landId, player, 0, now, OwnershipStatus.ACTIVE));
-                } finally {
+                } catch (SQLException exception) {
                     connection.rollback();
+                    throw exception;
                 }
             } catch (SQLException exception) {
                 plugin.getLogger().warning("Purchase failed: " + exception.getMessage());
-                return new OwnershipResult(false, "general.success", null);
+                return new OwnershipResult(false, "general.error", null);
             }
         });
     }
@@ -278,14 +360,235 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
         });
     }
 
+    public CompletableFuture<LandActionResult> abandon(UUID player, String landId) {
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection connection = database.getConnection()) {
+                connection.setAutoCommit(false);
+                try {
+                    String contractType;
+                    String contractId;
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "SELECT contract_type,contract_id FROM land_active_contracts WHERE land_id=?")) {
+                        statement.setString(1, landId);
+                        try (ResultSet rs = statement.executeQuery()) {
+                            if (!rs.next()) return new LandActionResult(false, "general.unknown_land");
+                            contractType = rs.getString("contract_type");
+                            contractId = rs.getString("contract_id");
+                        }
+                    }
+
+                    String updateStatus = "RENTAL".equals(contractType)
+                            ? "UPDATE rentals SET status='CANCELLED' WHERE id=? AND tenant_uuid=? AND status='ACTIVE'"
+                            : "UPDATE ownerships SET status='CANCELLED' WHERE id=? AND owner_uuid=? AND status='ACTIVE'";
+                    try (PreparedStatement update = connection.prepareStatement(updateStatus)) {
+                        update.setString(1, contractId);
+                        update.setString(2, player.toString());
+                        if (update.executeUpdate() != 1) {
+                            connection.rollback();
+                            return new LandActionResult(false, "land.not_owner");
+                        }
+                    }
+                    try (PreparedStatement delete = connection.prepareStatement(
+                            "DELETE FROM land_active_contracts WHERE land_id=?");
+                         PreparedStatement updateLand = connection.prepareStatement(
+                                 "UPDATE lands SET status='AVAILABLE' WHERE id=?");
+                         PreparedStatement deleteMembers = connection.prepareStatement(
+                                 "DELETE FROM land_members WHERE land_id=?")) {
+                        delete.setString(1, landId);
+                        delete.executeUpdate();
+                        updateLand.setString(1, landId);
+                        updateLand.executeUpdate();
+                        deleteMembers.setString(1, landId);
+                        deleteMembers.executeUpdate();
+                    }
+                    connection.commit();
+                    return new LandActionResult(true, "land.abandon_success");
+                } catch (SQLException exception) {
+                    connection.rollback();
+                    throw exception;
+                }
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Abandon land failed: " + exception.getMessage());
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
+    public CompletableFuture<LandMembersResult> getLandMembers(UUID actor, String landId) {
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection connection = database.getConnection()) {
+                if (!canManageLand(connection, actor, landId)) {
+                    return new LandMembersResult(false, List.of());
+                }
+                List<LandMember> members = new ArrayList<>();
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT player_uuid,role FROM land_members WHERE land_id=? ORDER BY role,player_uuid")) {
+                    statement.setString(1, landId);
+                    try (ResultSet rs = statement.executeQuery()) {
+                        while (rs.next()) {
+                            members.add(new LandMember(UUID.fromString(rs.getString("player_uuid")),
+                                    rs.getString("role")));
+                        }
+                    }
+                }
+                return new LandMembersResult(true, members);
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Land member lookup failed: " + exception.getMessage());
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
+    public CompletableFuture<LandActionResult> setLandMember(
+            UUID actor, UUID member, String landId, String role) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (actor.equals(member)) return new LandActionResult(false, "members.cannot_self");
+            try (Connection connection = database.getConnection()) {
+                connection.setAutoCommit(false);
+                try {
+                    if (!canManageLand(connection, actor, landId)) {
+                        connection.rollback();
+                        return new LandActionResult(false, "land.not_owner");
+                    }
+                    int updated;
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "UPDATE land_members SET role=? WHERE land_id=? AND player_uuid=?")) {
+                        statement.setString(1, role);
+                        statement.setString(2, landId);
+                        statement.setString(3, member.toString());
+                        updated = statement.executeUpdate();
+                    }
+                    if (updated == 0) {
+                        try (PreparedStatement statement = connection.prepareStatement(
+                                "INSERT INTO land_members(land_id,player_uuid,role) VALUES(?,?,?)")) {
+                            statement.setString(1, landId);
+                            statement.setString(2, member.toString());
+                            statement.setString(3, role);
+                            statement.executeUpdate();
+                        }
+                    }
+                    connection.commit();
+                    return new LandActionResult(true, "members.added");
+                } catch (SQLException exception) {
+                    connection.rollback();
+                    throw exception;
+                }
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Add land member failed: " + exception.getMessage());
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
+    public CompletableFuture<LandActionResult> removeLandMember(UUID actor, UUID member, String landId) {
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection connection = database.getConnection()) {
+                if (!canManageLand(connection, actor, landId)) {
+                    return new LandActionResult(false, "land.not_owner");
+                }
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "DELETE FROM land_members WHERE land_id=? AND player_uuid=?")) {
+                    statement.setString(1, landId);
+                    statement.setString(2, member.toString());
+                    if (statement.executeUpdate() == 0) {
+                        return new LandActionResult(false, "members.not_found");
+                    }
+                }
+                return new LandActionResult(true, "members.removed");
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Remove land member failed: " + exception.getMessage());
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
+    public CompletableFuture<LandActionResult> updateLandMemberRole(
+            UUID actor, UUID member, String landId, String role) {
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection connection = database.getConnection()) {
+                if (!canManageLand(connection, actor, landId)) {
+                    return new LandActionResult(false, "land.not_owner");
+                }
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "UPDATE land_members SET role=? WHERE land_id=? AND player_uuid=?")) {
+                    statement.setString(1, role);
+                    statement.setString(2, landId);
+                    statement.setString(3, member.toString());
+                    if (statement.executeUpdate() == 0) {
+                        return new LandActionResult(false, "members.not_found");
+                    }
+                }
+                return new LandActionResult(true, "members.role_updated");
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Update land member role failed: " + exception.getMessage());
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
+    private boolean canManageLand(Connection connection, UUID actor, String landId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT 1 FROM rentals
+                WHERE land_id=? AND tenant_uuid=? AND status='ACTIVE'
+                UNION ALL
+                SELECT 1 FROM ownerships
+                WHERE land_id=? AND owner_uuid=? AND status='ACTIVE'
+                """)) {
+            statement.setString(1, landId);
+            statement.setString(2, actor.toString());
+            statement.setString(3, landId);
+            statement.setString(4, actor.toString());
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     @Override
     public CompletableFuture<TransferResult> transferRental(UUID from, UUID to, String landId) {
-        return CompletableFuture.completedFuture(new TransferResult(false, "transfer.rejected"));
+        return transferContract(from, to, landId, "RENTAL");
     }
 
     @Override
     public CompletableFuture<TransferResult> transferOwnership(UUID from, UUID to, String landId) {
-        return CompletableFuture.completedFuture(new TransferResult(false, "transfer.rejected"));
+        return transferContract(from, to, landId, "OWNERSHIP");
+    }
+
+    private CompletableFuture<TransferResult> transferContract(UUID from, UUID to, String landId, String type) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (from.equals(to)) return new TransferResult(false, "transfer.same_player");
+            String table = "RENTAL".equals(type) ? "rentals" : "ownerships";
+            String ownerColumn = "RENTAL".equals(type) ? "tenant_uuid" : "owner_uuid";
+            String sql = "UPDATE " + table + " SET " + ownerColumn
+                    + "=? WHERE land_id=? AND " + ownerColumn + "=? AND status='ACTIVE'";
+            try (Connection connection = database.getConnection()) {
+                connection.setAutoCommit(false);
+                try {
+                    try (PreparedStatement update = connection.prepareStatement(sql)) {
+                        update.setString(1, to.toString());
+                        update.setString(2, landId);
+                        update.setString(3, from.toString());
+                        if (update.executeUpdate() != 1) {
+                            connection.rollback();
+                            return new TransferResult(false, "transfer.rejected");
+                        }
+                    }
+                    try (PreparedStatement clearMembers = connection.prepareStatement(
+                            "DELETE FROM land_members WHERE land_id=?")) {
+                        clearMembers.setString(1, landId);
+                        clearMembers.executeUpdate();
+                    }
+                    connection.commit();
+                    return new TransferResult(true, "transfer.success");
+                } catch (SQLException exception) {
+                    connection.rollback();
+                    throw exception;
+                }
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Land transfer failed: " + exception.getMessage());
+                throw new CompletionException(exception);
+            }
+        });
     }
 
     @Override
