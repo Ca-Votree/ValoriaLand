@@ -3,6 +3,7 @@ package vn.valoria.land.localization;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.NamespacedKey;
+import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataType;
@@ -21,6 +22,7 @@ public final class MessageService {
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final NamespacedKey languageKey;
+    private final NamespacedKey languageDefaultKey;
     private final Map<String, YamlConfiguration> languages = new HashMap<>();
     private YamlConfiguration fallbackLanguage;
 
@@ -28,6 +30,7 @@ public final class MessageService {
         this.plugin = plugin;
         this.configManager = configManager;
         this.languageKey = new NamespacedKey(plugin, "language");
+        this.languageDefaultKey = new NamespacedKey(plugin, "language-default");
         reload();
     }
 
@@ -51,32 +54,67 @@ public final class MessageService {
     }
 
     public String get(Player player, String key) {
-        String playerLanguage = configManager.playerSelectableLanguage()
-                ? player.getPersistentDataContainer().get(languageKey, PersistentDataType.STRING) : null;
-        String language = playerLanguage == null ? configManager.defaultLanguage() : playerLanguage;
-        YamlConfiguration bundle = languages.getOrDefault(language, languages.get("en_US"));
+        String playerLanguage = playerLanguage(player);
+        String language = playerLanguage == null ? defaultLanguage() : playerLanguage;
+        return getFromBundle(languages.getOrDefault(language, languages.get("en_US")), key);
+    }
+
+    public String get(CommandSender sender, String key) {
+        return sender instanceof Player player ? get(player, key) : getFromBundle(
+                languages.getOrDefault(defaultLanguage(), languages.get("en_US")), key);
+    }
+
+    private String getFromBundle(YamlConfiguration bundle, String key) {
         String template = bundle == null ? null : bundle.getString(key);
         if (template == null && fallbackLanguage != null) template = fallbackLanguage.getString(key);
         return template == null ? key : template;
     }
 
     public String language(Player player) {
-        String playerLanguage = configManager.playerSelectableLanguage()
-                ? player.getPersistentDataContainer().get(languageKey, PersistentDataType.STRING) : null;
-        return playerLanguage != null && languages.containsKey(playerLanguage)
-                ? playerLanguage
-                : languages.containsKey(configManager.defaultLanguage())
-                ? configManager.defaultLanguage() : "en_US";
+        String playerLanguage = playerLanguage(player);
+        return playerLanguage == null ? defaultLanguage() : playerLanguage;
     }
 
     public boolean setLanguage(Player player, String language) {
-        if (!configManager.playerSelectableLanguage()
-                || !configManager.supportedLanguages().contains(language)
-                || !languages.containsKey(language)) {
-            return false;
-        }
-        player.getPersistentDataContainer().set(languageKey, PersistentDataType.STRING, language);
+        if (!configManager.playerSelectableLanguage()) return false;
+        String supportedLanguage = configManager.supportedLanguages().stream()
+                .filter(supported -> supported.equalsIgnoreCase(language))
+                .filter(languages::containsKey)
+                .findFirst().orElse(null);
+        if (supportedLanguage == null) return false;
+        player.getPersistentDataContainer().set(languageKey, PersistentDataType.STRING, supportedLanguage);
+        player.getPersistentDataContainer().set(
+                languageDefaultKey, PersistentDataType.STRING, defaultLanguage());
         return true;
+    }
+
+    public void resetLanguage(Player player) {
+        player.getPersistentDataContainer().remove(languageKey);
+        player.getPersistentDataContainer().remove(languageDefaultKey);
+    }
+
+    private String playerLanguage(Player player) {
+        if (!configManager.playerSelectableLanguage()) {
+            resetLanguage(player);
+            return null;
+        }
+        var data = player.getPersistentDataContainer();
+        String selectedLanguage = data.get(languageKey, PersistentDataType.STRING);
+        if (selectedLanguage == null) return null;
+        String defaultAtSelection = data.get(languageDefaultKey, PersistentDataType.STRING);
+        if (!configManager.supportedLanguages().contains(selectedLanguage)
+                || !languages.containsKey(selectedLanguage)
+                || !defaultLanguage().equals(defaultAtSelection)) {
+            resetLanguage(player);
+            return null;
+        }
+        return selectedLanguage;
+    }
+
+    private String defaultLanguage() {
+        String configuredLanguage = configManager.defaultLanguage();
+        return configManager.supportedLanguages().contains(configuredLanguage)
+                && languages.containsKey(configuredLanguage) ? configuredLanguage : "en_US";
     }
 
     public boolean playerSelectableLanguage() {
@@ -90,17 +128,25 @@ public final class MessageService {
     }
 
     public void send(Player player, String key, Map<String, String> placeholders) {
-        String text = get(player, key);
+        send((CommandSender) player, key, placeholders);
+    }
+
+    public void send(CommandSender sender, String key, Map<String, String> placeholders) {
+        String text = get(sender, key);
         for (Map<String, String> entry : java.util.List.of(placeholders)) {
             for (Map.Entry<String, String> placeholder : entry.entrySet()) {
                 text = text.replace("{" + placeholder.getKey() + "}", placeholder.getValue());
             }
         }
-        player.sendMessage(MiniMessage.miniMessage().deserialize(text));
+        sender.sendMessage(MiniMessage.miniMessage().deserialize(text));
     }
 
     public void send(Player player, String key) {
         send(player, key, Map.of());
+    }
+
+    public void send(CommandSender sender, String key) {
+        send(sender, key, Map.of());
     }
 
     public Component component(Player player, String key) {

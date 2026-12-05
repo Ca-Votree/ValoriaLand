@@ -121,17 +121,24 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
+                    double price;
+                    double deposit;
+                    int defaultDays;
                     try (PreparedStatement lock = connection.prepareStatement(
-                            "SELECT status FROM lands WHERE id=?");
-                         PreparedStatement active = connection.prepareStatement(
-                                 "SELECT 1 FROM land_active_contracts WHERE land_id=?")) {
+                            "SELECT status,rental_price,rental_duration_days,rental_deposit FROM lands WHERE id=?")) {
                         lock.setString(1, landId);
                         try (ResultSet rs = lock.executeQuery()) {
                             if (!rs.next()) return new RentalResult(false, "general.unknown_land", null);
                             if (!"AVAILABLE".equals(rs.getString("status"))) {
                                 return new RentalResult(false, "rental.already_active", null);
                             }
+                            price = rs.getDouble("rental_price");
+                            defaultDays = Math.max(1, rs.getInt("rental_duration_days"));
+                            deposit = rs.getDouble("rental_deposit");
                         }
+                    }
+                    try (PreparedStatement active = connection.prepareStatement(
+                            "SELECT 1 FROM land_active_contracts WHERE land_id=?")) {
                         active.setString(1, landId);
                         try (ResultSet rs = active.executeQuery()) {
                             if (rs.next()) return new RentalResult(false, "rental.already_active", null);
@@ -140,19 +147,20 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
                     UUID rentalId = UUID.randomUUID();
                     Instant now = Instant.now();
-                    int defaultDays = plugin.getConfig().getInt("duration.default-days", 30);
                     long expiresAt = now.plusSeconds(defaultDays * 86400L).toEpochMilli();
                     int reused;
                     try (PreparedStatement update = connection.prepareStatement("""
                             UPDATE rentals
-                            SET id=?,tenant_uuid=?,starts_at=?,expires_at=?,price=0,deposit=0,status='ACTIVE'
+                            SET id=?,tenant_uuid=?,starts_at=?,expires_at=?,price=?,deposit=?,status='ACTIVE'
                             WHERE land_id=? AND status<>'ACTIVE'
                             """)) {
                         update.setString(1, rentalId.toString());
                         update.setString(2, player.toString());
                         update.setLong(3, now.toEpochMilli());
                         update.setLong(4, expiresAt);
-                        update.setString(5, landId);
+                        update.setDouble(5, price);
+                        update.setDouble(6, deposit);
+                        update.setString(7, landId);
                         reused = update.executeUpdate();
                     }
                     if (reused == 0) {
@@ -165,8 +173,8 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                             insert.setString(3, player.toString());
                             insert.setLong(4, now.toEpochMilli());
                             insert.setLong(5, expiresAt);
-                            insert.setDouble(6, 0);
-                            insert.setDouble(7, 0);
+                            insert.setDouble(6, price);
+                            insert.setDouble(7, deposit);
                             insert.setString(8, "ACTIVE");
                             insert.executeUpdate();
                         }
@@ -188,7 +196,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                     }
                     connection.commit();
                     return new RentalResult(true, "rental.success", new Rental(rentalId, landId, player, now,
-                            Instant.ofEpochMilli(expiresAt), 0, 0, RentalStatus.ACTIVE));
+                            Instant.ofEpochMilli(expiresAt), price, deposit, RentalStatus.ACTIVE));
                 } catch (SQLException exception) {
                     connection.rollback();
                     throw exception;
@@ -269,7 +277,9 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
-                    try (PreparedStatement lock = connection.prepareStatement("SELECT status FROM lands WHERE id=?");
+                    double price;
+                    try (PreparedStatement lock = connection.prepareStatement(
+                            "SELECT status,sale_price FROM lands WHERE id=?");
                          PreparedStatement active = connection.prepareStatement(
                                  "SELECT 1 FROM land_active_contracts WHERE land_id=?")) {
                         lock.setString(1, landId);
@@ -278,6 +288,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                             if (!"AVAILABLE".equals(rs.getString("status"))) {
                                 return new OwnershipResult(false, "ownership.already_owned", null);
                             }
+                            price = rs.getDouble("sale_price");
                         }
                         active.setString(1, landId);
                         try (ResultSet rs = active.executeQuery()) {
@@ -290,13 +301,14 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                     int reused;
                     try (PreparedStatement update = connection.prepareStatement("""
                             UPDATE ownerships
-                            SET id=?,owner_uuid=?,purchase_price=0,purchased_at=?,status='ACTIVE'
+                            SET id=?,owner_uuid=?,purchase_price=?,purchased_at=?,status='ACTIVE'
                             WHERE land_id=? AND status<>'ACTIVE'
                             """)) {
                         update.setString(1, ownershipId.toString());
                         update.setString(2, player.toString());
-                        update.setLong(3, now.toEpochMilli());
-                        update.setString(4, landId);
+                        update.setDouble(3, price);
+                        update.setLong(4, now.toEpochMilli());
+                        update.setString(5, landId);
                         reused = update.executeUpdate();
                     }
                     if (reused == 0) {
@@ -306,7 +318,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                             insert.setString(1, ownershipId.toString());
                             insert.setString(2, landId);
                             insert.setString(3, player.toString());
-                            insert.setDouble(4, 0);
+                            insert.setDouble(4, price);
                             insert.setLong(5, now.toEpochMilli());
                             insert.setString(6, "ACTIVE");
                             insert.executeUpdate();
@@ -329,7 +341,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                     }
                     connection.commit();
                     return new OwnershipResult(true, "ownership.success",
-                            new Ownership(ownershipId, landId, player, 0, now, OwnershipStatus.ACTIVE));
+                            new Ownership(ownershipId, landId, player, price, now, OwnershipStatus.ACTIVE));
                 } catch (SQLException exception) {
                     connection.rollback();
                     throw exception;

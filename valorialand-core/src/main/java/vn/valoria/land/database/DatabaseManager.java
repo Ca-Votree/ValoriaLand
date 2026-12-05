@@ -6,6 +6,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.concurrent.CompletableFuture;
@@ -53,7 +54,26 @@ public final class DatabaseManager implements AutoCloseable {
                             world_name VARCHAR(255),
                             area BIGINT NOT NULL DEFAULT 0,
                             rental_price DOUBLE NOT NULL DEFAULT 0,
-                            sale_price DOUBLE NOT NULL DEFAULT 0
+                            sale_price DOUBLE NOT NULL DEFAULT 0,
+                            rental_duration_days INTEGER NOT NULL DEFAULT 30,
+                            rental_deposit DOUBLE NOT NULL DEFAULT 0
+                        )
+                        """);
+                ensureColumn(connection, statement, "lands", "rental_duration_days",
+                        "INTEGER NOT NULL DEFAULT 30");
+                ensureColumn(connection, statement, "lands", "rental_deposit",
+                        "DOUBLE NOT NULL DEFAULT 0");
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS land_geometry (
+                            land_id VARCHAR(128) PRIMARY KEY,
+                            geometry_type VARCHAR(16) NOT NULL,
+                            world_name VARCHAR(255) NOT NULL,
+                            min_x INTEGER NOT NULL,
+                            max_x INTEGER NOT NULL,
+                            min_y INTEGER NOT NULL,
+                            max_y INTEGER NOT NULL,
+                            min_z INTEGER NOT NULL,
+                            max_z INTEGER NOT NULL
                         )
                         """);
                 statement.executeUpdate("""
@@ -64,11 +84,11 @@ public final class DatabaseManager implements AutoCloseable {
                             starts_at BIGINT NOT NULL,
                             expires_at BIGINT NOT NULL,
                             price DOUBLE NOT NULL,
-                            deposit DOUBLE NOT NOT NULL,
+                            deposit DOUBLE NOT NULL,
                             status VARCHAR(32) NOT NULL,
                             UNIQUE(land_id)
                         )
-                        """.replace("DOUBLE NOT NOT NULL", "DOUBLE NOT NULL"));
+                        """);
                 statement.executeUpdate("""
                         CREATE TABLE IF NOT EXISTS ownerships (
                             id VARCHAR(36) PRIMARY KEY,
@@ -125,11 +145,11 @@ public final class DatabaseManager implements AutoCloseable {
                             id INTEGER PRIMARY KEY,
                             land_id VARCHAR(128) NOT NULL,
                             player_uuid VARCHAR(36),
-                            action VARCHAR(32) NOT NOT NULL,
+                            action VARCHAR(32) NOT NULL,
                             details VARCHAR(1024),
                             created_at BIGINT NOT NULL
                         )
-                        """.replace("NOT NOT NULL", "NOT NULL"));
+                        """);
             }
             return true;
         } catch (SQLException exception) {
@@ -141,6 +161,23 @@ public final class DatabaseManager implements AutoCloseable {
     public Connection getConnection() throws SQLException {
         if (dataSource == null) throw new SQLException("Database is not initialized");
         return dataSource.getConnection();
+    }
+
+    private void ensureColumn(Connection connection, Statement statement, String table,
+                              String column, String definition) throws SQLException {
+        boolean exists = false;
+        try (ResultSet columns = connection.getMetaData().getColumns(
+                connection.getCatalog(), null, table, "%")) {
+            while (columns.next()) {
+                if (column.equalsIgnoreCase(columns.getString("COLUMN_NAME"))) {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+        if (!exists) {
+            statement.executeUpdate("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        }
     }
 
     public CompletableFuture<Void> runAsync(Runnable task) {

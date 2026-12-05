@@ -197,8 +197,12 @@ public final class LandCommand implements TabExecutor {
                     messages.send(player, "language.current", Map.of("language", messages.language(player)));
                     messages.send(player, "language.available",
                             Map.of("languages", String.join(", ", messages.supportedLanguages())));
+                } else if (args.length == 2
+                        && (args[1].equalsIgnoreCase("default") || args[1].equalsIgnoreCase("reset"))) {
+                    messages.resetLanguage(player);
+                    messages.send(player, "language.reset", Map.of("language", messages.language(player)));
                 } else if (args.length == 2 && messages.setLanguage(player, args[1])) {
-                    messages.send(player, "language.changed", Map.of("language", args[1]));
+                    messages.send(player, "language.changed", Map.of("language", messages.language(player)));
                 } else {
                     messages.send(player, "language.invalid",
                             Map.of("languages", String.join(", ", messages.supportedLanguages())));
@@ -326,7 +330,9 @@ public final class LandCommand implements TabExecutor {
         }
         String subcommand = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 2 && subcommand.equals("language")) {
-            return messages.supportedLanguages();
+            return java.util.stream.Stream.concat(
+                    messages.supportedLanguages().stream(), java.util.stream.Stream.of("default"))
+                    .toList();
         }
         if (subcommand.equals("role") && args.length == 3 && findOnlinePlayer(args[1]) != null) {
             String prefix = args[2].toUpperCase(Locale.ROOT);

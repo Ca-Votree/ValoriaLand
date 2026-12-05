@@ -37,6 +37,7 @@ public record RectangleGeometry(
         if (!worldName.equals(other.worldName())) return false;
         if (other instanceof RectangleGeometry r) {
             return minX <= r.maxX && maxX >= r.minX
+                    && minY <= r.maxY && maxY >= r.minY
                     && minZ <= r.maxZ && maxZ >= r.minZ;
         }
         if (other instanceof PolygonGeometry p) {

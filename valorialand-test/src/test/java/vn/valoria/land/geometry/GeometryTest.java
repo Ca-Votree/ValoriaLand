@@ -16,6 +16,14 @@ class GeometryTest {
     }
 
     @Test
+    void rectangleOverlapRespectsWorldAndVerticalBounds() {
+        RectangleGeometry first = new RectangleGeometry("world", 0, 9, 60, 70, 0, 9);
+        assertTrue(first.overlaps(new RectangleGeometry("world", 5, 15, 70, 80, 5, 15)));
+        assertFalse(first.overlaps(new RectangleGeometry("world", 5, 15, 71, 80, 5, 15)));
+        assertFalse(first.overlaps(new RectangleGeometry("nether", 5, 15, 60, 70, 5, 15)));
+    }
+
+    @Test
     void polygonCalculatesShoelaceArea() {
         PolygonGeometry polygon = new PolygonGeometry("world", 60, 120, List.of(
                 new PolygonGeometry.Point(0, 0),

@@ -27,7 +27,30 @@ GitHub build JAR names include the Actions run number and short commit hash:
 /land add|remove|trust|untrust <player> [id]
 /land role <player> <MEMBER|TRUSTED|VISITOR> [id]
 /land transfer <player> [id]
-/land language [vi_VN|en_US]
+/land language [vi_VN|en_US|default]
 ```
 
 Member-management and transfer commands act on a land the player owns or rents. If the player has multiple lands, include its ID. Member and transfer targets must be online. Transfers happen immediately; abandoning a land releases it for others.
+
+## Administration commands
+
+Operators can create and manage lands without WorldEdit or another land plugin:
+
+```text
+/landadmin pos1
+/landadmin pos2
+/landadmin create <id>
+/landadmin info <id>
+/landadmin list
+/landadmin setprice <id> <price> [rent|sale]
+/landadmin setduration <id> <days>
+/landadmin setdeposit <id> <amount>
+/landadmin settype <id> <type>
+/landadmin enable|disable <id>
+/landadmin edit <id> [price|duration|deposit|type|enabled] <value>
+/landadmin transfer <id> <player>
+/landadmin force-expire|unlock|reset|delete <id>
+/landadmin reload
+```
+
+Select both corners in the same world before creating a land. The rectangle includes the selected X, Y, and Z block bounds. The default language can be changed in `config.yml`; players can return to it with `/land language default`.

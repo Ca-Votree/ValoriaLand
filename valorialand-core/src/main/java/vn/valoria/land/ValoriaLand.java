@@ -11,6 +11,7 @@ import vn.valoria.land.command.LandCommand;
 import vn.valoria.land.command.LandAdminCommand;
 import vn.valoria.land.listener.ProtectionListener;
 import vn.valoria.land.scheduler.ContractExpirationScheduler;
+import vn.valoria.land.service.LandAdminService;
 
 import java.nio.file.Files;
 
@@ -61,7 +62,8 @@ public final class ValoriaLand extends JavaPlugin {
 
     private void registerCommands() {
         LandCommand landCommand = new LandCommand(this, api, messages);
-        LandAdminCommand adminCommand = new LandAdminCommand(this, api, messages, configManager);
+        LandAdminCommand adminCommand = new LandAdminCommand(
+                this, api, messages, configManager, new LandAdminService(this, databaseManager));
         getCommand("land").setExecutor(landCommand);
         getCommand("land").setTabCompleter(landCommand);
         getCommand("landadmin").setExecutor(adminCommand);
