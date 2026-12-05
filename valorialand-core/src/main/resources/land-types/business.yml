@@ -1,0 +1,21 @@
+id: business
+display:
+  name: "<gold>Đất kinh doanh"
+  description: ["<gray>Đất dành cho hoạt động kinh doanh."]
+  icon: GOLD_INGOT
+settings:
+  enabled: true
+rental:
+  enabled: true
+  default-price: 1500
+  default-duration-days: 30
+  deposit: 500
+  min-duration-days: 7
+  max-duration-days: 365
+ownership:
+  enabled: true
+  price: 50000
+limits:
+  max-area: 2500
+  max-members: 10
+  max-per-player: 3

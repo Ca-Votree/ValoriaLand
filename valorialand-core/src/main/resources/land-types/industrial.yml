@@ -1,0 +1,21 @@
+id: industrial
+display:
+  name: "<aqua>Đất công nghiệp"
+  description: ["<gray>Đất dành cho hoạt động công nghiệp."]
+  icon: ANVIL
+settings:
+  enabled: true
+rental:
+  enabled: true
+  default-price: 2000
+  default-duration-days: 30
+  deposit: 750
+  min-duration-days: 7
+  max-duration-days: 365
+ownership:
+  enabled: true
+  price: 75000
+limits:
+  max-area: 2500
+  max-members: 15
+  max-per-player: 2

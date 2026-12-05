@@ -1,0 +1,21 @@
+id: farming
+display:
+  name: "<yellow>Đất nông nghiệp"
+  description: ["<gray>Đất dành cho canh tác."]
+  icon: WHEAT
+settings:
+  enabled: true
+rental:
+  enabled: true
+  default-price: 800
+  default-duration-days: 30
+  deposit: 200
+  min-duration-days: 7
+  max-duration-days: 365
+ownership:
+  enabled: true
+  price: 25000
+limits:
+  max-area: 5000
+  max-members: 10
+  max-per-player: 5

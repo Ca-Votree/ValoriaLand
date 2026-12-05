@@ -1,0 +1,32 @@
+config-version: 1
+plugin:
+  debug: false
+  language: vi_VN
+language:
+  default: vi_VN
+  player-selectable: true
+  fallback: en_US
+modules:
+  rental: true
+  ownership: true
+  transfer: true
+  gui: true
+  placeholderapi: true
+database:
+  type: SQLITE
+  mysql:
+    host: localhost
+    port: 3306
+    database: valorialand
+    username: valoria
+    password: change-me
+integrations:
+  vault: true
+  worldguard: true
+  worldedit: true
+  luckperms: true
+  placeholderapi: true
+performance:
+  async-database: true
+  cache-enabled: true
+  cache-expire-seconds: 300

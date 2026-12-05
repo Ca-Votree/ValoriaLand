@@ -1,0 +1,18 @@
+prefix: "<gold>[ValoriaLand]</gold> "
+general:
+  no_permission: "Bạn không có quyền thực hiện."
+  player_only: "Lệnh này chỉ dành cho người chơi."
+  unknown_land: "Không tìm thấy lô đất."
+  success: "Thao tác thành công."
+  reload_success: "Đã tải lại ValoriaLand."
+rental:
+  success: "Bạn đã thuê đất {land_id}."
+  insufficient_balance: "Bạn không đủ tiền."
+  already_active: "Lô đất này đang được sử dụng."
+  expired: "Hợp đồng thuê đã hết hạn."
+ownership:
+  success: "Bạn đã sở hữu đất {land_id}."
+  already_owned: "Lô đất đã có chủ sở hữu."
+transfer:
+  success: "Chuyển nhượng hoàn tất."
+  rejected: "Yêu cầu chuyển nhượng bị từ chối."

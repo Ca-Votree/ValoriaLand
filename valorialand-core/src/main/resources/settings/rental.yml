@@ -1,0 +1,23 @@
+enabled: true
+duration:
+  min-days: 7
+  max-days: 365
+  default-days: 30
+renewal:
+  enabled: true
+  allow-before-expiration: true
+  allow-after-expiration: false
+expiration:
+  mode: LOCK
+  preserve-buildings: true
+  revoke-member-permissions: true
+notifications:
+  enabled: true
+  before-expiration: [7, 3, 1]
+transfer:
+  enabled: true
+  require-recipient-acceptance: true
+  transfer-deposit: true
+  cooldown-seconds: 60
+limits:
+  max-rentals-per-player: 3

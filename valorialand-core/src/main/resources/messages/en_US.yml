@@ -1,0 +1,18 @@
+prefix: "<gold>[ValoriaLand]</gold> "
+general:
+  no_permission: "You do not have permission."
+  player_only: "This command is for players only."
+  unknown_land: "Land not found."
+  success: "Operation completed."
+  reload_success: "ValoriaLand has been reloaded."
+rental:
+  success: "You rented land {land_id}."
+  insufficient_balance: "You do not have enough balance."
+  already_active: "This land is already in use."
+  expired: "The rental contract has expired."
+ownership:
+  success: "You now own land {land_id}."
+  already_owned: "This land is already owned."
+transfer:
+  success: "Transfer completed."
+  rejected: "The transfer request was rejected."
