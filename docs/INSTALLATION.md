@@ -2,7 +2,7 @@
 
 1. Run a Paper 1.21.4 or compatible server.
 2. Install Java 21 or newer.
-3. Copy `ValoriaLand.jar` to `plugins/`.
+3. Copy the generated `ValoriaLand-<version>-<build-id>.jar` to `plugins/`.
 4. Start the server once to generate configuration.
 5. Configure `plugins/ValoriaLand/config.yml`.
 6. Restart or run `/landadmin reload`.
@@ -10,6 +10,9 @@
 ## Player commands
 
 The player commands are built into ValoriaLand and do not require Vault, WorldGuard, or another plugin:
+
+GitHub build JAR names include the Actions run number and short commit hash:
+`ValoriaLand-1.0.0-SNAPSHOT-build-<run-number>-<short-sha>.jar`.
 
 ```text
 /land help

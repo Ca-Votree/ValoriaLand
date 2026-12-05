@@ -2,6 +2,8 @@ plugins {
     id 'com.gradleup.shadow' version '8.3.6'
 }
 
+def buildId = providers.gradleProperty('buildId').getOrElse('local')
+
 dependencies {
     implementation project(':valorialand-api')
     implementation project(':valorialand-integrations')
@@ -14,6 +16,7 @@ dependencies {
 
 tasks.named('shadowJar') {
     archiveBaseName.set('ValoriaLand')
+    archiveVersion.set("${project.version}-${buildId}")
     archiveClassifier.set('')
     relocate 'org.bstats', 'vn.valoria.land.lib.bstats'
 }
