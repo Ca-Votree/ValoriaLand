@@ -14,6 +14,9 @@ The release JAR is generated at:
 valorialand-core\build\libs\ValoriaLand-1.0.0-SNAPSHOT.jar
 ```
 
+GitHub Actions runs the build and tests on every push and pull request. Successful
+pushes to `main` publish the plugin JAR as a prerelease in GitHub Releases.
+
 ## Run
 
 Place the JAR in a Paper 1.21.4 server's `plugins` directory, then start the server.
