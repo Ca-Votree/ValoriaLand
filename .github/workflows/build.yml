@@ -18,7 +18,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -30,7 +30,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: valorialand-build-${{ github.run_number }}-${{ github.sha }}
-          path: valorialand-core/build/libs/ValoriaLand-*.jar
+          path: valorialand-platform/build/libs/ValoriaLand-*.jar
           if-no-files-found: error
           retention-days: 7
 

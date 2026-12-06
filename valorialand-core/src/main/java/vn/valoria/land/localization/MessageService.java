@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataType;
@@ -12,19 +13,31 @@ import vn.valoria.land.configuration.ConfigManager;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class MessageService {
+    private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+    private static final List<String> LANGUAGES = List.of("vi_VN", "en_US");
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final NamespacedKey languageKey;
     private final NamespacedKey languageDefaultKey;
-    private final Map<String, YamlConfiguration> languages = new HashMap<>();
-    private final Map<String, YamlConfiguration> bundledLanguages = new HashMap<>();
+    private volatile Map<String, YamlConfiguration> languages = Map.of();
+    private volatile Map<String, YamlConfiguration> customOverrides = Map.of();
+    private final Set<String> missingKeys = ConcurrentHashMap.newKeySet();
+    private final Map<String, Component> parsedComponents = Collections.synchronizedMap(
+            new LinkedHashMap<>(128, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Component> eldest) {
+                    return size() > 512;
+                }
+            });
 
     public MessageService(JavaPlugin plugin, ConfigManager configManager) {
         this.plugin = plugin;
@@ -34,52 +47,77 @@ public final class MessageService {
         reload();
     }
 
-    public synchronized void reload() {
-        languages.clear();
-        bundledLanguages.clear();
-        bundledLanguages.put("vi_VN", loadBundled("vi_VN"));
-        bundledLanguages.put("en_US", loadBundled("en_US"));
-        load("vi_VN");
-        load("en_US");
-    }
+    public synchronized boolean reload() {
+        Map<String, YamlConfiguration> nextLanguages = new LinkedHashMap<>();
+        Map<String, YamlConfiguration> nextCustomOverrides = new LinkedHashMap<>();
+        try {
+            for (String language : LANGUAGES) {
+                YamlConfiguration bundle = configManager.config("messages/" + language + ".yml");
+                if (bundle.getKeys(false).isEmpty()) {
+                    throw new IOException("No configured messages found for " + language);
+                }
+                nextLanguages.put(language, bundle);
 
-    private void load(String language) {
-        File file = new File(plugin.getDataFolder(), "messages/" + language + ".yml");
-        if (!file.exists()) plugin.saveResource("messages/" + language + ".yml", false);
-        YamlConfiguration bundle = YamlConfiguration.loadConfiguration(file);
-        YamlConfiguration defaults = bundledLanguages.get(language);
-        for (String key : defaults.getKeys(true)) {
-            if (!defaults.isConfigurationSection(key) && !bundle.contains(key)) {
-                bundle.set(key, defaults.get(key));
+                File customFile = new File(plugin.getDataFolder(), "messages/custom/" + language + ".yml");
+                if (customFile.isFile()) {
+                    YamlConfiguration custom = new YamlConfiguration();
+                    custom.load(customFile);
+                    nextCustomOverrides.put(language, custom);
+                }
             }
+        } catch (IOException | InvalidConfigurationException exception) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                    "Could not reload localization; keeping the previous messages: " + exception.getMessage(), exception);
+            return false;
         }
-        languages.put(language, bundle);
-    }
 
-    private YamlConfiguration loadBundled(String language) {
-        try (InputStream input = plugin.getResource("messages/" + language + ".yml")) {
-            if (input == null) throw new IllegalStateException("Bundled messages are missing: " + language);
-            return YamlConfiguration.loadConfiguration(
-                    new InputStreamReader(input, StandardCharsets.UTF_8));
-        } catch (IOException exception) {
-            throw new IllegalStateException("Could not load bundled messages: " + language, exception);
+        languages = Map.copyOf(nextLanguages);
+        customOverrides = Map.copyOf(nextCustomOverrides);
+        synchronized (parsedComponents) {
+            parsedComponents.clear();
         }
+        return true;
     }
 
     public String get(Player player, String key) {
         String playerLanguage = playerLanguage(player);
         String language = playerLanguage == null ? defaultLanguage() : playerLanguage;
-        return getFromBundle(languages.getOrDefault(language, languages.get("en_US")), key);
+        return getFromBundle(language, key);
     }
 
     public String get(CommandSender sender, String key) {
-        return sender instanceof Player player ? get(player, key) : getFromBundle(
-                languages.getOrDefault(defaultLanguage(), languages.get("en_US")), key);
+        return sender instanceof Player player ? get(player, key) : getFromBundle(defaultLanguage(), key);
     }
 
-    private String getFromBundle(YamlConfiguration bundle, String key) {
-        String template = bundle == null ? null : bundle.getString(key);
-        return template == null ? key : template;
+    private String getFromBundle(String language, String key) {
+        String template = resolveMessage(customOverrides, languages, key, language, defaultLanguage());
+        if (template != null) {
+            return template;
+        }
+        if (missingKeys.add(key)) {
+            plugin.getLogger().warning("Missing localization key '" + key + "'; using fallback text.");
+        }
+        return "Message unavailable.";
+    }
+
+    static String resolveMessage(
+            Map<String, YamlConfiguration> custom,
+            Map<String, YamlConfiguration> bundles,
+            String key,
+            String requestedLanguage,
+            String defaultLanguage) {
+        Set<String> fallbackOrder = new LinkedHashSet<>(List.of(requestedLanguage, defaultLanguage, "en_US"));
+        for (String language : fallbackOrder) {
+            YamlConfiguration override = custom.get(language);
+            if (override != null && override.isString(key)) {
+                return override.getString(key);
+            }
+            YamlConfiguration bundle = bundles.get(language);
+            if (bundle != null && bundle.isString(key)) {
+                return bundle.getString(key);
+            }
+        }
+        return null;
     }
 
     public String language(Player player) {
@@ -145,12 +183,10 @@ public final class MessageService {
 
     public void send(CommandSender sender, String key, Map<String, String> placeholders) {
         String text = get(sender, key);
-        for (Map<String, String> entry : java.util.List.of(placeholders)) {
-            for (Map.Entry<String, String> placeholder : entry.entrySet()) {
-                text = text.replace("{" + placeholder.getKey() + "}", placeholder.getValue());
-            }
+        for (Map.Entry<String, String> placeholder : placeholders.entrySet()) {
+            text = text.replace("{" + placeholder.getKey() + "}", escapeUserInput(placeholder.getValue()));
         }
-        sender.sendMessage(MiniMessage.miniMessage().deserialize(text));
+        sender.sendMessage(parsedComponent(text));
     }
 
     public void send(Player player, String key) {
@@ -162,6 +198,16 @@ public final class MessageService {
     }
 
     public Component component(Player player, String key) {
-        return MiniMessage.miniMessage().deserialize(get(player, key));
+        return parsedComponent(get(player, key));
+    }
+
+    private Component parsedComponent(String text) {
+        synchronized (parsedComponents) {
+            return parsedComponents.computeIfAbsent(text, MINI_MESSAGE::deserialize);
+        }
+    }
+
+    public static String escapeUserInput(String input) {
+        return MINI_MESSAGE.escapeTags(input);
     }
 }

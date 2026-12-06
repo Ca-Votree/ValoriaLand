@@ -2,5 +2,8 @@ rootProject.name = 'ValoriaLand'
 
 include 'valorialand-api'
 include 'valorialand-core'
+include 'valorialand-platform'
+include 'valorialand-gui'
 include 'valorialand-integrations'
+include 'valorialand-storage'
 include 'valorialand-test'

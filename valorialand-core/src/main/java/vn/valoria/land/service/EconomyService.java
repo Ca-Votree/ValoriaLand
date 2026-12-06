@@ -3,6 +3,7 @@ package vn.valoria.land.service;
 import org.bukkit.plugin.java.JavaPlugin;
 import vn.valoria.land.configuration.ConfigManager;
 import vn.valoria.land.integration.EconomyAdapter;
+import vn.valoria.land.util.Sync;
 
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -101,25 +102,6 @@ public final class EconomyService {
     }
 
     private CompletableFuture<Boolean> runOnMainThread(BooleanSupplier operation) {
-        CompletableFuture<Boolean> result = new CompletableFuture<>();
-        Runnable task = () -> {
-            try {
-                result.complete(operation.getAsBoolean());
-            } catch (RuntimeException exception) {
-                plugin.getLogger().warning("Vault economy operation failed: " + exception.getMessage());
-                result.completeExceptionally(exception);
-            }
-        };
-        if (plugin.getServer().isPrimaryThread()) {
-            task.run();
-        } else {
-            try {
-                plugin.getServer().getScheduler().runTask(plugin, task);
-            } catch (RuntimeException exception) {
-                plugin.getLogger().warning("Could not schedule Vault economy operation: " + exception.getMessage());
-                result.completeExceptionally(exception);
-            }
-        }
-        return result;
+        return Sync.main(plugin, operation::getAsBoolean);
     }
 }

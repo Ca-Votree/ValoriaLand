@@ -1,0 +1,8 @@
+dependencies {
+    implementation project(':valorialand-api')
+    implementation 'com.github.ben-manes.caffeine:caffeine:3.2.3'
+    compileOnly 'io.papermc.paper:paper-api:26.2.build.135-stable'
+    implementation 'com.zaxxer:HikariCP:6.2.1'
+    implementation 'org.xerial:sqlite-jdbc:3.49.1.0'
+    implementation 'com.mysql:mysql-connector-j:9.2.0'
+}

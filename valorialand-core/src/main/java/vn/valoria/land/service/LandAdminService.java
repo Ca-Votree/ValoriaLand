@@ -1,8 +1,10 @@
 package vn.valoria.land.service;
 
 import org.bukkit.plugin.java.JavaPlugin;
+import vn.valoria.land.api.model.Money;
 import vn.valoria.land.database.DatabaseManager;
 import vn.valoria.land.geometry.RectangleGeometry;
+import vn.valoria.land.api.model.LandIdValidator;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -24,16 +26,18 @@ public final class LandAdminService {
     }
 
     public CompletableFuture<Result> create(String landId, UUID worldId, RectangleGeometry geometry) {
-        String id = landId.trim();
-        if (!id.matches("[A-Za-z0-9_-]{1,128}")) {
+        String id;
+        try {
+            id = LandIdValidator.normalize(landId);
+        } catch (IllegalArgumentException exception) {
             return CompletableFuture.completedFuture(new Result(false, "admin.invalid_id"));
         }
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
                     try (PreparedStatement exists = connection.prepareStatement(
-                            "SELECT 1 FROM lands WHERE id=?")) {
+                            "SELECT 1 FROM lands WHERE LOWER(id)=?")) {
                         exists.setString(1, id);
                         try (ResultSet rs = exists.executeQuery()) {
                             if (rs.next()) return new Result(false, "admin.land_exists");
@@ -86,10 +90,20 @@ public final class LandAdminService {
                         bounds.setInt(8, geometry.maxZ());
                         bounds.executeUpdate();
                     }
+                    try (PreparedStatement price = connection.prepareStatement("""
+                            INSERT INTO land_pricing(land_id,rental_price_minor,sale_price_minor)
+                            VALUES(?,NULL,NULL)
+                            """)) {
+                        price.setString(1, id);
+                        price.executeUpdate();
+                    }
                     connection.commit();
                     return new Result(true, "admin.land_created");
                 } catch (SQLException exception) {
                     connection.rollback();
+                    if (isUniqueConstraintViolation(exception)) {
+                        return new Result(false, "admin.land_exists");
+                    }
                     throw exception;
                 }
             } catch (SQLException exception) {
@@ -99,8 +113,16 @@ public final class LandAdminService {
         });
     }
 
+    private boolean isUniqueConstraintViolation(SQLException exception) {
+        String state = exception.getSQLState();
+        return exception.getErrorCode() == 19
+                || exception.getErrorCode() == 1062
+                || "23505".equals(state)
+                || "23000".equals(state);
+    }
+
     public CompletableFuture<Result> delete(String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
@@ -135,8 +157,62 @@ public final class LandAdminService {
     }
 
     public CompletableFuture<Result> setPrice(String landId, double price, boolean salePrice) {
-        return updateNumber(landId, salePrice ? "sale_price" : "rental_price", price,
-                salePrice ? "admin.sale_price_set" : "admin.rent_price_set");
+        final Money money;
+        try {
+            if (!Double.isFinite(price) || price < 0) throw new IllegalArgumentException("Invalid price");
+            money = Money.of(java.math.BigDecimal.valueOf(price), 2);
+        } catch (IllegalArgumentException exception) {
+            return CompletableFuture.completedFuture(new Result(false, "admin.invalid_value"));
+        }
+        String legacyColumn = salePrice ? "sale_price" : "rental_price";
+        String minorColumn = salePrice ? "sale_price_minor" : "rental_price_minor";
+        String successKey = salePrice ? "admin.sale_price_set" : "admin.rent_price_set";
+        return database.supplyAsync(() -> {
+            try (Connection connection = database.getConnection()) {
+                connection.setAutoCommit(false);
+                try {
+                    try (PreparedStatement update = connection.prepareStatement(
+                            "UPDATE lands SET " + legacyColumn + "=? WHERE LOWER(id)=?")) {
+                        update.setBigDecimal(1, money.toBigDecimal(2));
+                        update.setString(2, LandIdValidator.normalize(landId));
+                        if (update.executeUpdate() == 0) {
+                            connection.rollback();
+                            return new Result(false, "general.unknown_land");
+                        }
+                    }
+                    int changed;
+                    try (PreparedStatement updatePrice = connection.prepareStatement(
+                            "UPDATE land_pricing SET " + minorColumn + "=? WHERE LOWER(land_id)=?")) {
+                        updatePrice.setLong(1, money.minorUnits());
+                        updatePrice.setString(2, LandIdValidator.normalize(landId));
+                        changed = updatePrice.executeUpdate();
+                    }
+                    if (changed == 0) {
+                        try (PreparedStatement insertPrice = connection.prepareStatement("""
+                                INSERT INTO land_pricing(land_id,rental_price_minor,sale_price_minor)
+                                SELECT id,0,0 FROM lands WHERE LOWER(id)=?
+                                """)) {
+                            insertPrice.setString(1, LandIdValidator.normalize(landId));
+                            insertPrice.executeUpdate();
+                        }
+                        try (PreparedStatement updatePrice = connection.prepareStatement(
+                                "UPDATE land_pricing SET " + minorColumn + "=? WHERE LOWER(land_id)=?")) {
+                            updatePrice.setLong(1, money.minorUnits());
+                            updatePrice.setString(2, LandIdValidator.normalize(landId));
+                            updatePrice.executeUpdate();
+                        }
+                    }
+                    connection.commit();
+                    return new Result(true, successKey);
+                } catch (SQLException exception) {
+                    connection.rollback();
+                    throw exception;
+                }
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Set land price failed: " + exception.getMessage());
+                throw new CompletionException(exception);
+            }
+        });
     }
 
     public CompletableFuture<Result> setDuration(String landId, int days) {
@@ -148,7 +224,7 @@ public final class LandAdminService {
     }
 
     public CompletableFuture<Result> setType(String landId, String type) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection();
                  PreparedStatement statement = connection.prepareStatement("UPDATE lands SET type=? WHERE id=?")) {
                 statement.setString(1, type);
@@ -163,7 +239,7 @@ public final class LandAdminService {
     }
 
     public CompletableFuture<Result> setEnabled(String landId, boolean enabled) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection();
                  PreparedStatement statement = connection.prepareStatement(enabled
                          ? "UPDATE lands SET status='AVAILABLE' WHERE id=? AND status='DISABLED'"
@@ -182,7 +258,7 @@ public final class LandAdminService {
     }
 
     public CompletableFuture<Result> forceExpire(String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
@@ -220,7 +296,7 @@ public final class LandAdminService {
     }
 
     public CompletableFuture<Result> unlock(String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection();
                  PreparedStatement statement = connection.prepareStatement(
                          "UPDATE lands SET status='AVAILABLE' WHERE id=? AND status='EXPIRED_LOCKED'")) {
@@ -236,7 +312,7 @@ public final class LandAdminService {
     }
 
     public CompletableFuture<Result> reset(String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
@@ -268,7 +344,7 @@ public final class LandAdminService {
     }
 
     private CompletableFuture<Result> updateNumber(String landId, String column, double value, String successKey) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection();
                  PreparedStatement statement = connection.prepareStatement(
                          "UPDATE lands SET " + column + "=? WHERE id=?")) {

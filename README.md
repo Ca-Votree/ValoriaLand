@@ -3,8 +3,8 @@
 ValoriaLand is a configurable Paper land rental and ownership framework.
 # Installation
 
-1. Run a Paper 1.21.4 or compatible server.
-2. Install Java 21 or newer.
+1. Run a Paper 26.2 or compatible server.
+2. Install Java 25 or newer.
 3. Copy the generated `ValoriaLand-<version>-<build-id>.jar` to `plugins/`.
 4. Start the server once to generate configuration.
 5. Configure `plugins/ValoriaLand/config.yml`.
@@ -12,13 +12,14 @@ ValoriaLand is a configurable Paper land rental and ownership framework.
 
 ## Player commands
 
-The player commands are built into ValoriaLand and do not require Vault, WorldGuard, or another plugin:
+Player commands are built into ValoriaLand, but WorldGuard, WorldEdit, and Vault remain hard dependencies for startup:
 
 GitHub build JAR names include the Actions run number and short commit hash:
-`ValoriaLand-1.0.0-SNAPSHOT-build-<run-number>-<short-sha>.jar`.
+`ValoriaLand-2.0.0-SNAPSHOT-build-<run-number>-<short-sha>.jar`.
 
 ```text
 /land help
+/land version
 /land browse
 /land info <id>
 /land rent <id>
@@ -68,7 +69,7 @@ Select both corners in the same world before creating a land. The rectangle incl
 The release JAR is generated at:
 
 ```text
-valorialand-core\build\libs\ValoriaLand-1.0.0-SNAPSHOT.jar
+valorialand-platform\build\libs\ValoriaLand-2.0.0-SNAPSHOT-local.jar
 ```
 
 GitHub Actions runs the build and tests on every push and pull request. Successful
@@ -76,5 +77,5 @@ pushes to `main` publish the plugin JAR as a prerelease in GitHub Releases.
 
 ## Run
 
-Place the JAR in a Paper 1.21.4 server's `plugins` directory, then start the server.
+Place the JAR in a Paper 26.2 server's `plugins` directory, then start the server.
 The plugin creates `plugins/ValoriaLand/` configuration and a SQLite database.

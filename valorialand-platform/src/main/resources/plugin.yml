@@ -1,0 +1,33 @@
+name: ValoriaLand
+main: vn.valoria.land.ValoriaLand
+api-version: '26.2'
+version: '${pluginVersion}-${buildId}'
+authors: [Valoria Development Team]
+depend: [WorldGuard, WorldEdit, Vault]
+softdepend: [LuckPerms, PlaceholderAPI, ItemsAdder, Oraxen, floodgate]
+commands:
+  land:
+    description: ValoriaLand player commands
+    aliases: [lands]
+  landadmin:
+    description: ValoriaLand administration commands
+    permission: valorialand.admin
+permissions:
+  valorialand.use:
+    default: true
+  valorialand.browse:
+    default: true
+  valorialand.rent:
+    default: true
+  valorialand.buy:
+    default: true
+  valorialand.renew:
+    default: true
+  valorialand.transfer:
+    default: true
+  valorialand.manage:
+    default: true
+  valorialand.admin:
+    default: op
+  valorialand.bypass:
+    default: op

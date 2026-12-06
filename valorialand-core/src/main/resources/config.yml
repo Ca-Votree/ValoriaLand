@@ -17,6 +17,9 @@ modules:
   placeholderapi: true
 economy:
   provider: VAULT
+pricing:
+  global-rental-price: 0
+  global-sale-price: 0
 land-names: {}
 # Map land IDs to display names, for example plot_alpha: "North Garden".
 land-notices:
@@ -40,3 +43,7 @@ performance:
   async-database: true
   cache-enabled: true
   cache-expire-seconds: 300
+backup:
+  keep-count: 10
+audit:
+  retention-days: 365

@@ -1,6 +1,10 @@
 dependencies {
+    testImplementation project(':valorialand-api')
     testImplementation project(':valorialand-core')
+    testImplementation project(':valorialand-platform')
+    testImplementation project(':valorialand-storage')
+    testImplementation project(':valorialand-integrations')
     testImplementation 'org.junit.jupiter:junit-jupiter:5.12.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.12.2'
-    testImplementation 'io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT'
+    testImplementation 'io.papermc.paper:paper-api:26.2.build.135-stable'
 }

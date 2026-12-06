@@ -7,6 +7,7 @@ import vn.valoria.land.api.*;
 import vn.valoria.land.api.model.*;
 import vn.valoria.land.configuration.ConfigManager;
 import vn.valoria.land.database.DatabaseManager;
+import vn.valoria.land.pricing.PricingService;
 
 import java.sql.*;
 import java.time.Instant;
@@ -30,6 +31,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     private final ConfigManager configManager;
     private final EconomyService economy;
     private final Set<String> landTypes = ConcurrentHashMap.newKeySet();
+    private volatile PricingService pricing;
 
     public ValoriaLandApiImpl(JavaPlugin plugin, DatabaseManager database,
                               ConfigManager configManager, EconomyService economy) {
@@ -37,6 +39,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
         this.database = database;
         this.configManager = configManager;
         this.economy = economy;
+        reloadPricing();
         landTypes.addAll(Set.of("residential", "business", "farming", "industrial"));
     }
 
@@ -51,10 +54,14 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     @Override
     public CompletableFuture<Optional<Land>> getLand(String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection();
                  PreparedStatement statement = connection.prepareStatement(
-                         "SELECT * FROM lands WHERE id = ?")) {
+                         """
+                         SELECT l.*,p.rental_price_minor,p.sale_price_minor
+                         FROM lands l LEFT JOIN land_pricing p ON p.land_id=l.id
+                         WHERE LOWER(l.id)=?
+                         """)) {
                 statement.setString(1, landId);
                 try (ResultSet rs = statement.executeQuery()) {
                     return rs.next() ? Optional.of(readLand(rs)) : Optional.empty();
@@ -68,10 +75,11 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     @Override
     public CompletableFuture<List<Land>> getPlayerLands(UUID player) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             List<Land> lands = new ArrayList<>();
             String sql = """
-                    SELECT l.* FROM lands l
+                    SELECT l.*,p.rental_price_minor,p.sale_price_minor FROM lands l
+                    LEFT JOIN land_pricing p ON p.land_id=l.id
                     LEFT JOIN rentals r ON r.land_id=l.id AND r.status='ACTIVE'
                     LEFT JOIN ownerships o ON o.land_id=l.id AND o.status='ACTIVE'
                     WHERE r.tenant_uuid=? OR o.owner_uuid=?
@@ -95,11 +103,15 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     public CompletableFuture<List<Land>> getLands(int page, int pageSize) {
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(pageSize, 1), 54);
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             List<Land> lands = new ArrayList<>();
             try (Connection connection = database.getConnection();
                  PreparedStatement statement = connection.prepareStatement(
-                         "SELECT * FROM lands LIMIT ? OFFSET ?")) {
+                         """
+                         SELECT l.*,p.rental_price_minor,p.sale_price_minor
+                         FROM lands l LEFT JOIN land_pricing p ON p.land_id=l.id
+                         ORDER BY l.id LIMIT ? OFFSET ?
+                         """)) {
                 statement.setInt(1, safeSize);
                 statement.setInt(2, (safePage - 1) * safeSize);
                 try (ResultSet rs = statement.executeQuery()) {
@@ -115,15 +127,31 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     private Land readLand(ResultSet rs) throws SQLException {
         UUID worldId = rs.getString("world_id") == null ? null : UUID.fromString(rs.getString("world_id"));
+        long rentalMinor = rs.getLong("rental_price_minor");
+        Money rentalOverride = rs.wasNull() ? null : Money.ofMinorUnits(rentalMinor);
+        long saleMinor = rs.getLong("sale_price_minor");
+        Money saleOverride = rs.wasNull() ? null : Money.ofMinorUnits(saleMinor);
+        PricingService.Price effectivePrice = resolvePrice(
+                rs.getString("id"), rentalOverride, saleOverride, rs.getString("type"));
         return new Land(
                 rs.getString("id"), configManager.landName(
                         rs.getString("id"), rs.getString("name")), rs.getString("type"),
                 LandStatus.valueOf(rs.getString("status")), worldId, rs.getString("world_name"),
-                rs.getLong("area"), rs.getDouble("rental_price"), rs.getDouble("sale_price"));
+                rs.getLong("area"), new LandPricing(effectivePrice.rental(), effectivePrice.sale()));
     }
 
     public void reloadEconomy() {
         economy.reload();
+    }
+
+    public void reloadPricing() {
+        pricing = new PricingService(configManager.globalRentalPrice(), configManager.globalSalePrice());
+    }
+
+    private PricingService.Price resolvePrice(
+            String landId, Money rentalOverride, Money saleOverride, String landType) {
+        return pricing.resolve(landId, rentalOverride, saleOverride,
+                configManager.typeRentalPrice(landType), configManager.typeSalePrice(landType));
     }
 
     public String formatAmount(double amount) {
@@ -147,7 +175,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     }
 
     private CompletableFuture<RentalResult> createRentalContract(UUID player, String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
@@ -155,14 +183,22 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                     double deposit;
                     int defaultDays;
                     try (PreparedStatement lock = connection.prepareStatement(
-                            "SELECT status,rental_price,rental_duration_days,rental_deposit FROM lands WHERE id=?")) {
+                            """
+                            SELECT l.status,l.type,p.rental_price_minor,
+                                l.rental_duration_days,l.rental_deposit
+                            FROM lands l LEFT JOIN land_pricing p ON p.land_id=l.id
+                            WHERE LOWER(l.id)=?
+                            """)) {
                         lock.setString(1, landId);
                         try (ResultSet rs = lock.executeQuery()) {
                             if (!rs.next()) return new RentalResult(false, "general.unknown_land", null);
                             if (!"AVAILABLE".equals(rs.getString("status"))) {
                                 return new RentalResult(false, "rental.already_active", null);
                             }
-                            price = rs.getDouble("rental_price");
+                            long overrideMinor = rs.getLong("rental_price_minor");
+                            Money rentalOverride = rs.wasNull() ? null : Money.ofMinorUnits(overrideMinor);
+                            price = resolvePrice(landId, rentalOverride, null, rs.getString("type"))
+                                    .rental().toBigDecimal(2).doubleValue();
                             defaultDays = Math.max(1, rs.getInt("rental_duration_days"));
                             deposit = rs.getDouble("rental_deposit");
                         }
@@ -239,7 +275,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     }
 
     private CompletableFuture<Void> cancelUnpaidRental(Rental rental) {
-        return CompletableFuture.runAsync(() -> {
+        return database.runAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try (PreparedStatement cancel = connection.prepareStatement(
@@ -296,7 +332,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     }
 
     private CompletableFuture<RentalResult> renewContract(UUID player, String landId, int days) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 String rentalId;
                 long startsAt;
@@ -338,7 +374,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     @Override
     public CompletableFuture<Optional<Rental>> getRental(String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection();
                  PreparedStatement statement = connection.prepareStatement("SELECT * FROM rentals WHERE land_id=?")) {
                 statement.setString(1, landId);
@@ -374,13 +410,17 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     }
 
     private CompletableFuture<OwnershipResult> createOwnership(UUID player, String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
                     double price;
                     try (PreparedStatement lock = connection.prepareStatement(
-                            "SELECT status,sale_price FROM lands WHERE id=?");
+                            """
+                            SELECT l.status,l.type,p.sale_price_minor
+                            FROM lands l LEFT JOIN land_pricing p ON p.land_id=l.id
+                            WHERE LOWER(l.id)=?
+                            """);
                          PreparedStatement active = connection.prepareStatement(
                                  "SELECT 1 FROM land_active_contracts WHERE land_id=?")) {
                         lock.setString(1, landId);
@@ -389,7 +429,10 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
                             if (!"AVAILABLE".equals(rs.getString("status"))) {
                                 return new OwnershipResult(false, "ownership.already_owned", null);
                             }
-                            price = rs.getDouble("sale_price");
+                            long overrideMinor = rs.getLong("sale_price_minor");
+                            Money saleOverride = rs.wasNull() ? null : Money.ofMinorUnits(overrideMinor);
+                            price = resolvePrice(landId, null, saleOverride, rs.getString("type"))
+                                    .sale().toBigDecimal(2).doubleValue();
                         }
                         active.setString(1, landId);
                         try (ResultSet rs = active.executeQuery()) {
@@ -455,7 +498,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     }
 
     private CompletableFuture<Void> cancelUnpaidOwnership(Ownership ownership) {
-        return CompletableFuture.runAsync(() -> {
+        return database.runAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try (PreparedStatement cancel = connection.prepareStatement(
@@ -488,7 +531,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     @Override
     public CompletableFuture<Optional<Ownership>> getOwnership(String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection();
                  PreparedStatement statement = connection.prepareStatement("SELECT * FROM ownerships WHERE land_id=?")) {
                 statement.setString(1, landId);
@@ -506,7 +549,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     }
 
     public CompletableFuture<LandActionResult> abandon(UUID player, String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
@@ -560,7 +603,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     }
 
     public CompletableFuture<LandMembersResult> getLandMembers(UUID actor, String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 if (!canManageLand(connection, actor, landId)) {
                     return new LandMembersResult(false, List.of());
@@ -586,7 +629,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     public CompletableFuture<LandActionResult> setLandMember(
             UUID actor, UUID member, String landId, String role) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             if (actor.equals(member)) return new LandActionResult(false, "members.cannot_self");
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
@@ -626,7 +669,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     }
 
     public CompletableFuture<LandActionResult> removeLandMember(UUID actor, UUID member, String landId) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 if (!canManageLand(connection, actor, landId)) {
                     return new LandActionResult(false, "land.not_owner");
@@ -649,7 +692,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
 
     public CompletableFuture<LandActionResult> updateLandMemberRole(
             UUID actor, UUID member, String landId, String role) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             try (Connection connection = database.getConnection()) {
                 if (!canManageLand(connection, actor, landId)) {
                     return new LandActionResult(false, "land.not_owner");
@@ -700,7 +743,7 @@ public final class ValoriaLandApiImpl implements ValoriaLandAPI, LandAPI, Rental
     }
 
     private CompletableFuture<TransferResult> transferContract(UUID from, UUID to, String landId, String type) {
-        return CompletableFuture.supplyAsync(() -> {
+        return database.supplyAsync(() -> {
             if (from.equals(to)) return new TransferResult(false, "transfer.same_player");
             String table = "RENTAL".equals(type) ? "rentals" : "ownerships";
             String ownerColumn = "RENTAL".equals(type) ? "tenant_uuid" : "owner_uuid";
