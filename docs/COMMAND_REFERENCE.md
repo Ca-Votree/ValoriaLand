@@ -25,7 +25,14 @@ All commands below require `valorialand.admin`.
 |---|---|
 | `/landadmin help`, `/landadmin status` | Show admin help or plugin/server status. |
 | `/landadmin debug <id>` | Show the persisted WorldGuard mapping state, including missing/modified regions and unavailable worlds. |
-| `/landadmin pos1`, `/landadmin pos2`, `/landadmin create <id>` | Select rectangle corners and create a land. |
+| `/landadmin selection pos1|pos2|cancel`, `/landadmin create <id>` | Select a rectangle with native positions or the current WorldEdit selection, cancel it, and create a land. Legacy `/landadmin pos1` and `/landadmin pos2` aliases remain available. |
+| `/landadmin tx list`, `/landadmin tx info <id>` | Inspect recent transactions and the journal for a transaction. Requires `valorialand.admin.tx`. |
+| `/landadmin tx resolve <id> <refund|commit|release>` | Resolve an eligible `MANUAL_REVIEW` transaction; commit replays the persisted land operation when enough data exists. Requires `valorialand.admin.tx`. |
+| `/landadmin blocks test <pattern>`, `/landadmin blocks explain <land> <action> <block> [player]` | Validate a pattern or show the effective decision with its `ruleSource` and `reason`. Requires `valorialand.admin.blockrules`. |
+| `/landadmin blocks rules`, `/landadmin blocks list-groups` | Show global defaults and available built in/custom block groups. Requires `valorialand.admin.blockrules`. |
+| `/landadmin blocks set <land> <pattern>`, `/landadmin blocks reset <land> <pattern>` | Add or remove a restrictive pattern across break, place, interact, and container actions for one land. Requires `valorialand.admin.blockrules`. |
+| `/landadmin gui validate|reload`, `/landadmin gui open <menu> [player]`, `/landadmin gui export-default` | Validate GUI YAML, atomically reload it, open a menu, or export bundled defaults. Errors include the file and path. Requires `valorialand.admin.gui`. |
+| `/landadmin setname <id> <name>`, `/landadmin setspawn <id>`, `/landadmin maintenance <id> <on|off>` | Change a land name, set its spawn at the command sender's location, or pause/restore it through maintenance status. |
 | `/landadmin delete <id>`, `/landadmin reset <id>`, `/landadmin force-expire <id>` | Destructive land actions; require confirmation. |
 | `/landadmin edit <id> <price|duration|deposit|type|enabled> <value>` | Update a land property. |
 | `/landadmin setprice <id> <price> [rent|sale]` | Set rental or purchase price. |

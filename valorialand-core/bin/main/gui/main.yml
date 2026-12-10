@@ -1,0 +1,57 @@
+menu:
+  id: main
+  gui-version: 1
+  title: "@gui.main.title"
+  bedrock-title: "ValoriaLand Menu"
+  rows: 3
+  items:
+    border:
+      slots: "border"
+      priority: -10
+      item: GRAY_STAINED_GLASS_PANE
+      name: " "
+    browse:
+      slot: 10
+      item: GRASS_BLOCK
+      name: "<green>Thị trường Đất / Marketplace"
+      lore:
+        - "<gray>Xem và thuê/mua các lô đất"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: land-browser
+    my-lands:
+      slot: 12
+      item: CHEST
+      name: "<aqua>Đất của tôi / My Lands"
+      lore:
+        - "<gray>Quản lý đất đang thuê hoặc sở hữu"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: my-lands
+    transfers:
+      slot: 14
+      item: PAPER
+      name: "<gold>Chuyển nhượng / Transfers"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: transfer
+    language:
+      slot: 16
+      item: BOOK
+      name: "<yellow>Ngôn ngữ / Language"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: language
+    admin:
+      slot: 22
+      view-requirement: "permission valorialand.admin"
+      item: COMMAND_BLOCK
+      name: "<red>Quản trị / Admin Dashboard"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: admin-dashboard

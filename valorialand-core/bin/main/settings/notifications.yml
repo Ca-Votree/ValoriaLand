@@ -1,0 +1,7 @@
+reminders:
+  enabled: true
+  thresholds-hours: [168, 24, 1]
+discord:
+  enabled: false
+  webhook-url: ""
+  events: [MANUAL_REVIEW, EXPIRE, TRANSFER]

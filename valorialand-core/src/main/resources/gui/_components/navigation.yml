@@ -1,0 +1,26 @@
+items:
+  prev-page:
+    slot: 45
+    priority: 10
+    item: ARROW
+    name: "<yellow>Trang trước / Previous"
+    actions:
+      left:
+        - type: PREVIOUS_PAGE
+  next-page:
+    slot: 53
+    priority: 10
+    item: ARROW
+    name: "<yellow>Trang sau / Next"
+    actions:
+      left:
+        - type: NEXT_PAGE
+  back-main:
+    slot: 49
+    priority: 10
+    item: BARRIER
+    name: "<red>Quay lại / Back"
+    actions:
+      left:
+        - type: OPEN_MENU
+          menu: main

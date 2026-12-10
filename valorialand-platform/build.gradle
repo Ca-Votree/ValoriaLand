@@ -11,6 +11,7 @@ dependencies {
     implementation project(':valorialand-integrations')
     implementation project(':valorialand-storage')
     compileOnly 'io.papermc.paper:paper-api:26.2.build.135-stable'
+    compileOnly 'me.clip:placeholderapi:2.12.3'
     implementation 'org.bstats:bstats-bukkit:3.1.0'
 }
 
@@ -19,6 +20,8 @@ tasks.named('shadowJar') {
     archiveVersion.set("${project.version}-${buildId}")
     archiveClassifier.set('')
     relocate 'org.bstats', 'vn.valoria.land.lib.bstats'
+    relocate 'com.zaxxer.hikari', 'vn.valoria.land.lib.hikari'
+    relocate 'com.github.benmanes.caffeine', 'vn.valoria.land.lib.caffeine'
 }
 
 tasks.named('processResources') {

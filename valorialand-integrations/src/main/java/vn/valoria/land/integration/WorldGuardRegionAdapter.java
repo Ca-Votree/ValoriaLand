@@ -65,15 +65,20 @@ public final class WorldGuardRegionAdapter {
     }
 
     private static final String OWNED_REGION_PREFIX = "valoria_land_";
-    private static final Map<String, StateFlag> SUPPORTED_FLAGS = Map.of(
-            "mob-spawning", Flags.MOB_SPAWNING,
-            "pvp", Flags.PVP,
-            "tnt", Flags.TNT,
-            "creeper-explosion", Flags.CREEPER_EXPLOSION,
-            "fire-spread", Flags.FIRE_SPREAD,
-            "lava-flow", Flags.LAVA_FLOW,
-            "enderpearl", Flags.ENDERPEARL,
-            "entry", Flags.ENTRY
+    private static final Map<String, StateFlag> SUPPORTED_FLAGS = Map.ofEntries(
+            Map.entry("build", Flags.BUILD),
+            Map.entry("block-break", Flags.BLOCK_BREAK),
+            Map.entry("block-place", Flags.BLOCK_PLACE),
+            Map.entry("interact", Flags.INTERACT),
+            Map.entry("chest-access", Flags.CHEST_ACCESS),
+            Map.entry("mob-spawning", Flags.MOB_SPAWNING),
+            Map.entry("pvp", Flags.PVP),
+            Map.entry("tnt", Flags.TNT),
+            Map.entry("creeper-explosion", Flags.CREEPER_EXPLOSION),
+            Map.entry("fire-spread", Flags.FIRE_SPREAD),
+            Map.entry("lava-flow", Flags.LAVA_FLOW),
+            Map.entry("enderpearl", Flags.ENDERPEARL),
+            Map.entry("entry", Flags.ENTRY)
     );
 
     public void createOrUpdate(World world, Definition definition, boolean mappingOwned)

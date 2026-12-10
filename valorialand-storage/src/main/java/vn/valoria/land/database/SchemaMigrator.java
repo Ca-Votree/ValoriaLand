@@ -11,9 +11,10 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 
-final class SchemaMigrator {
-    static final int CURRENT_VERSION = 4;
+public final class SchemaMigrator {
+    public static final int CURRENT_VERSION = 5;
 
     private static final List<String> MIGRATION_V1 = List.of(
             "CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY, version INTEGER NOT NULL)",
@@ -35,7 +36,7 @@ final class SchemaMigrator {
     private SchemaMigrator() {
     }
 
-    static int currentVersion(Connection connection) throws SQLException {
+    public static int currentVersion(Connection connection) throws SQLException {
         try (ResultSet tables = connection.getMetaData().getTables(
                 connection.getCatalog(), null, "schema_version", new String[]{"TABLE"})) {
             if (!tables.next()) return 0;
@@ -46,7 +47,7 @@ final class SchemaMigrator {
         }
     }
 
-    static void verifySupportedVersion(Connection connection) throws SQLException {
+    public static void verifySupportedVersion(Connection connection) throws SQLException {
         int version = currentVersion(connection);
         if (version > CURRENT_VERSION) {
             throw new SQLException("Database schema version " + version
@@ -54,7 +55,8 @@ final class SchemaMigrator {
         }
     }
 
-    static void ensureCaseInsensitiveLandIdIndex(Connection connection) throws SQLException {
+    public static void ensureCaseInsensitiveLandIdIndex(Connection connection) throws SQLException {
+        if (!isSqlite(connection)) return;
         try (Statement statement = connection.createStatement()) {
             statement.executeUpdate("""
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_lands_id_nocase
@@ -63,7 +65,7 @@ final class SchemaMigrator {
         }
     }
 
-    static File backupBeforeMigration(File databaseFile) throws SQLException, IOException {
+    public static File backupBeforeMigration(File databaseFile) throws SQLException, IOException {
         if (!databaseFile.isFile() || databaseFile.length() == 0) return null;
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + databaseFile.getAbsolutePath())) {
             if (currentVersion(connection) >= CURRENT_VERSION) return null;
@@ -74,7 +76,7 @@ final class SchemaMigrator {
         return backup;
     }
 
-    static void migrate(Connection connection) throws SQLException {
+    public static void migrate(Connection connection) throws SQLException {
         int currentVersion = currentVersion(connection);
         if (currentVersion > CURRENT_VERSION) {
             throw new SQLException("Database schema version " + currentVersion
@@ -82,6 +84,7 @@ final class SchemaMigrator {
         }
         if (currentVersion == CURRENT_VERSION) return;
 
+        boolean sqlite = isSqlite(connection);
         boolean manageTransaction = connection.getAutoCommit();
         if (manageTransaction) connection.setAutoCommit(false);
         try (Statement statement = connection.createStatement()) {
@@ -109,12 +112,12 @@ final class SchemaMigrator {
                             id VARCHAR(36) PRIMARY KEY, land_id VARCHAR(128) NOT NULL,
                             tenant_uuid VARCHAR(36) NOT NULL, starts_at BIGINT NOT NULL,
                             expires_at BIGINT NOT NULL, price DOUBLE NOT NULL, deposit DOUBLE NOT NULL,
-                            status VARCHAR(32) NOT NULL, UNIQUE(land_id)
+                            status VARCHAR(32) NOT NULL
                         )
                         """);
                 statement.executeUpdate("""
                         CREATE TABLE IF NOT EXISTS ownerships (
-                            id VARCHAR(36) PRIMARY KEY, land_id VARCHAR(128) NOT NULL UNIQUE,
+                            id VARCHAR(36) PRIMARY KEY, land_id VARCHAR(128) NOT NULL,
                             owner_uuid VARCHAR(36) NOT NULL, purchase_price DOUBLE NOT NULL,
                             purchased_at BIGINT NOT NULL, status VARCHAR(32) NOT NULL
                         )
@@ -142,13 +145,11 @@ final class SchemaMigrator {
                             completed_at BIGINT, failure_reason VARCHAR(255)
                         )
                         """);
-                statement.executeUpdate("""
-                        CREATE TABLE IF NOT EXISTS land_history (
-                            id INTEGER PRIMARY KEY, land_id VARCHAR(128) NOT NULL,
-                            player_uuid VARCHAR(36), action VARCHAR(32) NOT NULL,
-                            details VARCHAR(1024), created_at BIGINT NOT NULL
-                        )
-                        """);
+                String historyPk = sqlite ? "INTEGER PRIMARY KEY" : "BIGINT AUTO_INCREMENT PRIMARY KEY";
+                statement.executeUpdate("CREATE TABLE IF NOT EXISTS land_history ("
+                        + "id " + historyPk + ", land_id VARCHAR(128) NOT NULL, "
+                        + "player_uuid VARCHAR(36), action VARCHAR(32) NOT NULL, "
+                        + "details VARCHAR(1024), created_at BIGINT NOT NULL)");
                 statement.executeUpdate("""
                         CREATE TABLE IF NOT EXISTS land_pricing (
                             land_id VARCHAR(128) PRIMARY KEY,
@@ -188,6 +189,98 @@ final class SchemaMigrator {
                 ensureColumn(connection, statement, "land_region_mappings", "expected_fingerprint",
                         "VARCHAR(64) NOT NULL DEFAULT ''");
                 statement.executeUpdate("UPDATE schema_version SET version=4 WHERE id=1");
+                currentVersion = 4;
+            }
+            if (currentVersion < 5) {
+                ensureColumn(connection, statement, "lands", "min_y", "INTEGER NOT NULL DEFAULT -64");
+                ensureColumn(connection, statement, "lands", "max_y", "INTEGER NOT NULL DEFAULT 319");
+                ensureColumn(connection, statement, "lands", "lock_phase", "VARCHAR(16) NOT NULL DEFAULT 'NONE'");
+                ensureColumn(connection, statement, "lands", "previous_status", "VARCHAR(32)");
+                ensureColumn(connection, statement, "lands", "paused_at", "BIGINT");
+                ensureColumn(connection, statement, "lands", "created_by", "VARCHAR(36)");
+                ensureColumn(connection, statement, "lands", "created_at", "BIGINT NOT NULL DEFAULT 0");
+                ensureColumn(connection, statement, "lands", "updated_at", "BIGINT NOT NULL DEFAULT 0");
+                ensureColumn(connection, statement, "lands", "enabled", "BOOLEAN NOT NULL DEFAULT TRUE");
+
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS land_geometry_points (
+                            land_id VARCHAR(128) NOT NULL,
+                            point_index INTEGER NOT NULL,
+                            x INTEGER NOT NULL,
+                            z INTEGER NOT NULL,
+                            PRIMARY KEY (land_id, point_index)
+                        )
+                        """);
+
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS sale_signs (
+                            world_name VARCHAR(255) NOT NULL,
+                            x INTEGER NOT NULL,
+                            y INTEGER NOT NULL,
+                            z INTEGER NOT NULL,
+                            land_id VARCHAR(128) NOT NULL,
+                            PRIMARY KEY (world_name, x, y, z)
+                        )
+                        """);
+
+                if (sqlite) {
+                    rebuildTableIfUniqueLandId(connection, statement, "rentals",
+                            """
+                            CREATE TABLE rentals_v5 (
+                                id VARCHAR(36) PRIMARY KEY, land_id VARCHAR(128) NOT NULL,
+                                tenant_uuid VARCHAR(36) NOT NULL, starts_at BIGINT NOT NULL,
+                                expires_at BIGINT NOT NULL, price DOUBLE NOT NULL, deposit DOUBLE NOT NULL,
+                                status VARCHAR(32) NOT NULL,
+                                total_paid_minor BIGINT NOT NULL DEFAULT 0,
+                                transferred_from VARCHAR(36),
+                                grace_ends_at BIGINT,
+                                locked_at BIGINT,
+                                auto_renew BOOLEAN NOT NULL DEFAULT FALSE
+                            )
+                            """,
+                            "INSERT INTO rentals_v5(id,land_id,tenant_uuid,starts_at,expires_at,price,deposit,status) "
+                                    + "SELECT id,land_id,tenant_uuid,starts_at,expires_at,price,deposit,status FROM rentals");
+                    rebuildTableIfUniqueLandId(connection, statement, "ownerships",
+                            """
+                            CREATE TABLE ownerships_v5 (
+                                id VARCHAR(36) PRIMARY KEY, land_id VARCHAR(128) NOT NULL,
+                                owner_uuid VARCHAR(36) NOT NULL, purchase_price DOUBLE NOT NULL,
+                                purchased_at BIGINT NOT NULL, status VARCHAR(32) NOT NULL,
+                                upkeep_last_paid_at BIGINT,
+                                upkeep_warnings INTEGER NOT NULL DEFAULT 0
+                            )
+                            """,
+                            "INSERT INTO ownerships_v5(id,land_id,owner_uuid,purchase_price,purchased_at,status) "
+                                    + "SELECT id,land_id,owner_uuid,purchase_price,purchased_at,status FROM ownerships");
+                }
+
+                ensureColumn(connection, statement, "rentals", "total_paid_minor", "BIGINT NOT NULL DEFAULT 0");
+                ensureColumn(connection, statement, "rentals", "transferred_from", "VARCHAR(36)");
+                ensureColumn(connection, statement, "rentals", "grace_ends_at", "BIGINT");
+                ensureColumn(connection, statement, "rentals", "locked_at", "BIGINT");
+                ensureColumn(connection, statement, "rentals", "auto_renew", "BOOLEAN NOT NULL DEFAULT FALSE");
+
+                ensureColumn(connection, statement, "ownerships", "upkeep_last_paid_at", "BIGINT");
+                ensureColumn(connection, statement, "ownerships", "upkeep_warnings", "INTEGER NOT NULL DEFAULT 0");
+
+                ensureColumn(connection, statement, "land_transfers", "fee_minor", "BIGINT NOT NULL DEFAULT 0");
+                ensureColumn(connection, statement, "land_transfers", "price_minor", "BIGINT NOT NULL DEFAULT 0");
+                ensureColumn(connection, statement, "land_transfers", "deposit_minor", "BIGINT NOT NULL DEFAULT 0");
+                ensureColumn(connection, statement, "land_transfers", "accepted_at", "BIGINT");
+
+                ensureColumn(connection, statement, "transactions", "currency_scale", "INTEGER NOT NULL DEFAULT 2");
+                ensureColumn(connection, statement, "transactions", "details", "TEXT");
+                ensureColumn(connection, statement, "transactions", "updated_at", "BIGINT");
+
+                ensureColumn(connection, statement, "land_active_contracts", "state",
+                        "VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'");
+                ensureColumn(connection, statement, "land_active_contracts", "tx_id", "VARCHAR(36)");
+
+                createIndexIfAbsent(connection, statement, "idx_rentals_land_status", "rentals", "land_id, status");
+                createIndexIfAbsent(connection, statement, "idx_ownerships_land_status", "ownerships", "land_id, status");
+                createIndexIfAbsent(connection, statement, "idx_journal_tx", "transaction_journal", "transaction_id");
+
+                statement.executeUpdate("UPDATE schema_version SET version=5 WHERE id=1");
             }
             if (manageTransaction) connection.commit();
         } catch (SQLException exception) {
@@ -198,8 +291,55 @@ final class SchemaMigrator {
         }
     }
 
+    private static void rebuildTableIfUniqueLandId(
+            Connection connection, Statement statement, String table,
+            String createNewSql, String copySql) throws SQLException {
+        boolean hasUniqueLand = false;
+        try (ResultSet indexes = statement.executeQuery("PRAGMA index_list('" + table + "')")) {
+            while (indexes.next()) {
+                if (indexes.getInt("unique") == 1) {
+                    String indexName = indexes.getString("name");
+                    try (Statement infoStmt = connection.createStatement();
+                         ResultSet info = infoStmt.executeQuery("PRAGMA index_info('" + indexName + "')")) {
+                        if (info.next() && "land_id".equalsIgnoreCase(info.getString("name")) && !info.next()) {
+                            hasUniqueLand = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!hasUniqueLand) return;
+        statement.executeUpdate(createNewSql);
+        statement.executeUpdate(copySql);
+        statement.executeUpdate("DROP TABLE " + table);
+        statement.executeUpdate("ALTER TABLE " + table + "_v5 RENAME TO " + table);
+    }
+
+    private static void createIndexIfAbsent(Connection connection, Statement statement,
+                                            String indexName, String table, String columns) throws SQLException {
+        if (!tableExists(connection, table)) return;
+        if (isSqlite(connection)) {
+            statement.executeUpdate("CREATE INDEX IF NOT EXISTS " + indexName + " ON " + table + "(" + columns + ")");
+            return;
+        }
+        try (ResultSet rs = connection.getMetaData().getIndexInfo(connection.getCatalog(), null, table, false, false)) {
+            while (rs.next()) {
+                if (indexName.equalsIgnoreCase(rs.getString("INDEX_NAME"))) return;
+            }
+        }
+        statement.executeUpdate("CREATE INDEX " + indexName + " ON " + table + "(" + columns + ")");
+    }
+
+    static boolean isSqlite(Connection connection) throws SQLException {
+        String name = connection.getMetaData().getDatabaseProductName();
+        return name != null && name.toLowerCase(Locale.ROOT).contains("sqlite");
+    }
+
     private static void ensureColumn(Connection connection, Statement statement, String table,
                                      String column, String definition) throws SQLException {
+        if (!tableExists(connection, table)) return;
+
         try (ResultSet columns = connection.getMetaData().getColumns(
                 connection.getCatalog(), null, table, "%")) {
             while (columns.next()) {
@@ -207,5 +347,17 @@ final class SchemaMigrator {
             }
         }
         statement.executeUpdate("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+    }
+
+    private static boolean tableExists(Connection connection, String table) throws SQLException {
+        try (ResultSet tables = connection.getMetaData().getTables(
+                connection.getCatalog(), null, "%", new String[]{"TABLE"})) {
+            while (tables.next()) {
+                if (table.equalsIgnoreCase(tables.getString("TABLE_NAME"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

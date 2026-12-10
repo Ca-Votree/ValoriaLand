@@ -1,0 +1,88 @@
+menu:
+  id: land-detail
+  gui-version: 1
+  title: "@gui.detail.title"
+  bedrock-title: "Land: {id}"
+  rows: 3
+  title-states:
+    AVAILABLE: "<green>Đất khả dụng: {name}"
+    RENTED: "<red>Đang thuê: {name}"
+    OWNED: "<blue>Đã sở hữu: {name}"
+  items:
+    border:
+      slots: "border"
+      priority: -10
+      item: GRAY_STAINED_GLASS_PANE
+      name: " "
+    rent:
+      slot: 10
+      view-requirement: "status == AVAILABLE"
+      item: EMERALD
+      name: "<green>Thuê đất / Rent"
+      lore:
+        - "<gray>Giá thuê: <white>{rental_price}"
+      actions:
+        left:
+          - type: RENT_LAND
+    buy:
+      slot: 12
+      view-requirement: "status == AVAILABLE"
+      item: GOLD_INGOT
+      name: "<gold>Mua đất / Buy"
+      lore:
+        - "<gray>Giá mua: <white>{sale_price}"
+      actions:
+        left:
+          - type: PURCHASE_LAND
+    renew:
+      slot: 10
+      view-requirement: "is_mine && status == RENTED"
+      item: CLOCK
+      name: "<yellow>Gia hạn (+30 ngày)"
+      actions:
+        left:
+          - type: RENEW_RENTAL
+            days: 30
+    abandon:
+      slot: 12
+      view-requirement: "is_mine"
+      item: TNT
+      name: "<red>Trả đất / Abandon"
+      actions:
+        left:
+          - type: ABANDON_LAND
+    info:
+      slot: 13
+      item: OAK_SIGN
+      name: "<gold>{name}"
+      lore:
+        - "<gray>ID: <white>{id}"
+        - "<gray>Loại: <white>{type}"
+        - "<gray>Diện tích: <white>{area} block"
+        - "<gray>Trạng thái: <white>{status}"
+        - line: "<gray>Giá thuê: <white>{rental_price}"
+          show-if: "status == AVAILABLE"
+        - line: "<gray>Giá mua: <white>{sale_price}"
+          show-if: "status == AVAILABLE"
+    border-preview:
+      slot: 14
+      item: SPYGLASS
+      name: "<aqua>Xem ranh giới / Border"
+      actions:
+        left:
+          - type: SHOW_BORDER
+    teleport:
+      slot: 16
+      item: ENDER_PEARL
+      name: "<light_purple>Dịch chuyển / Teleport"
+      actions:
+        left:
+          - type: TELEPORT_TO_LAND
+    back:
+      slot: 22
+      item: ARROW
+      name: "<yellow>Quay lại / Back"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: land-browser

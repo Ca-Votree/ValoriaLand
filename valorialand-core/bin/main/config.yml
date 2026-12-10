@@ -1,0 +1,49 @@
+config-version: 1
+plugin:
+  debug: false
+  language: vi_VN
+language:
+  default: vi_VN
+  player-selectable: true
+  fallback: en_US
+  supported:
+    - vi_VN
+    - en_US
+modules:
+  rental: true
+  ownership: true
+  transfer: true
+  gui: true
+  placeholderapi: true
+economy:
+  provider: VAULT
+pricing:
+  global-rental-price: 0
+  global-sale-price: 0
+land-names: {}
+# Map land IDs to display names, for example plot_alpha: "North Garden".
+land-notices:
+  enabled: true
+  notify-owner: true
+database:
+  type: SQLITE
+  mysql:
+    host: localhost
+    port: 3306
+    database: valorialand
+    username: valoria
+    password: change-me
+integrations:
+  vault: true
+  worldguard: true
+  worldedit: true
+  luckperms: true
+  placeholderapi: true
+performance:
+  async-database: true
+  cache-enabled: true
+  cache-expire-seconds: 300
+backup:
+  keep-count: 10
+audit:
+  retention-days: 365

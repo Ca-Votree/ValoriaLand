@@ -1,0 +1,14 @@
+limits:
+  groups:
+    default:
+      max-rented: 2
+      max-owned: 1
+      max-total-area: 5000
+    vip:
+      max-rented: 5
+      max-owned: 3
+      max-total-area: 20000
+  per-type:
+    business:
+      max-per-player: 2
+  per-world: {}

@@ -1,0 +1,34 @@
+menu:
+  id: permissions
+  gui-version: 1
+  title: "@gui.permissions.title"
+  rows: 3
+  items:
+    border:
+      slots: "border"
+      priority: -10
+      item: GRAY_STAINED_GLASS_PANE
+      name: " "
+    perm-build:
+      slot: 10
+      type: toggle
+      item: LIME_CONCRETE
+      name: "<green>Xây dựng (BUILD)"
+    perm-container:
+      slot: 12
+      type: toggle
+      item: CHEST
+      name: "<yellow>Mở rương (CONTAINER)"
+    perm-door:
+      slot: 14
+      type: toggle
+      item: OAK_DOOR
+      name: "<aqua>Mở cửa (DOOR)"
+    back:
+      slot: 22
+      item: ARROW
+      name: "<red>Quay lại"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: members

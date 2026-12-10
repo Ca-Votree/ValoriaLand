@@ -1,0 +1,74 @@
+menu:
+  id: land-browser
+  gui-version: 1
+  extends: base
+  components: [navigation]
+  title: "@gui.browser.title"
+  bedrock-title: "Land Browser {page}/{max_page}"
+  rows: 6
+  collection:
+    source: LANDS
+    slots: "10-16,19-25,28-34,37-43"
+    filter:
+      status: [ALL]
+      type: ALL
+    sort: NAME_ASC
+    entry: land-entry
+    icon-source: STATUS
+    actions:
+      left:
+        - type: OPEN_MENU
+          menu: land-detail
+      right:
+        - type: TELEPORT_PREVIEW
+  items:
+    filter-status:
+      slot: 4
+      type: cycle
+      item: HOPPER
+      name: "<aqua>Lọc trạng thái: <white>{filter_status}"
+      actions:
+        left:
+          - type: CYCLE_FILTER
+    land-entry:
+      type: land-slot
+      states:
+        AVAILABLE:
+          item: LIME_CONCRETE
+          name: "<green>{name}"
+          lore:
+            - "<gray>ID: <white>{id}"
+            - "<gray>Loại: <white>{type}"
+            - "<gray>Diện tích: <white>{area}"
+            - "<green>Thuê: <white>{rental_price}"
+            - "<gold>Mua: <white>{sale_price}"
+        RENTED:
+          item: RED_CONCRETE
+          name: "<red>{name}"
+          lore:
+            - "<gray>ID: <white>{id}"
+            - "<gray>Trạng thái: <red>RENTED"
+        OWNED:
+          item: BLUE_CONCRETE
+          name: "<blue>{name}"
+          lore:
+            - "<gray>ID: <white>{id}"
+            - "<gray>Trạng thái: <blue>OWNED"
+        EXPIRED_LOCKED:
+          item: ORANGE_CONCRETE
+          name: "<gold>{name}"
+          lore:
+            - "<gray>ID: <white>{id}"
+            - "<gray>Trạng thái: <gold>EXPIRED_LOCKED"
+        MAINTENANCE:
+          item: YELLOW_CONCRETE
+          name: "<yellow>{name}"
+          lore:
+            - "<gray>ID: <white>{id}"
+            - "<gray>Trạng thái: <yellow>MAINTENANCE"
+        DISABLED:
+          item: BARRIER
+          name: "<dark_red>{name}"
+        default:
+          item: STONE
+          name: "<gray>{name}"

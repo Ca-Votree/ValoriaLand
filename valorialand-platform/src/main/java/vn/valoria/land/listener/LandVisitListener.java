@@ -6,114 +6,100 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitTask;
+import vn.valoria.land.api.model.Land;
 import vn.valoria.land.configuration.ConfigManager;
 import vn.valoria.land.database.DatabaseManager;
-import vn.valoria.land.geometry.RectangleGeometry;
 import vn.valoria.land.localization.MessageService;
+import vn.valoria.land.service.ValoriaLandApiImpl;
+import vn.valoria.land.util.Sync;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
+import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.atomic.AtomicBoolean;
 
+/**
+ * Handles enter/exit land notices via SpatialIndex, name_cache updates, and offline expiration reminders.
+ */
 public final class LandVisitListener implements Listener {
-    private record OwnedRegion(String id, String name, UUID owner, RectangleGeometry geometry) {}
-
     private final JavaPlugin plugin;
     private final DatabaseManager database;
     private final ConfigManager config;
     private final MessageService messages;
-    private final Map<UUID, OwnedRegion> playerRegions = new ConcurrentHashMap<>();
-    private final AtomicBoolean refreshing = new AtomicBoolean();
-    private volatile Map<String, List<OwnedRegion>> regionsByWorld = Map.of();
-    private volatile boolean stopped;
-    private BukkitTask refreshTask;
+    private final ValoriaLandApiImpl api;
+    private final Map<UUID, String> playerLands = new ConcurrentHashMap<>();
 
     public LandVisitListener(JavaPlugin plugin, DatabaseManager database,
-                             ConfigManager config, MessageService messages) {
+                             ConfigManager config, MessageService messages, ValoriaLandApiImpl api) {
         this.plugin = plugin;
         this.database = database;
         this.config = config;
         this.messages = messages;
+        this.api = api;
     }
 
     public void start() {
-        stopped = false;
-        refreshTask = plugin.getServer().getScheduler().runTaskTimer(
-                plugin, this::refresh, 20L, 20L * 5);
+        api.warmUpCaches();
     }
 
     public void stop() {
-        stopped = true;
-        if (refreshTask != null) refreshTask.cancel();
+        playerLands.clear();
     }
 
     public void refresh() {
-        if (stopped || !plugin.isEnabled() || !refreshing.compareAndSet(false, true)) return;
-        database.supplyAsync(() -> {
-            try {
-                return loadRegions();
-            } catch (SQLException exception) {
-                throw new CompletionException(exception);
-            }
-        }).whenComplete((snapshot, error) -> {
-            refreshing.set(false);
-            if (stopped || !plugin.isEnabled()) return;
-            if (error != null) {
-                plugin.getLogger().warning("Could not refresh land visit regions: " + error.getMessage());
-                return;
-            }
-            regionsByWorld = snapshot;
-        });
+        api.warmUpCaches();
     }
 
-    private Map<String, List<OwnedRegion>> loadRegions() throws SQLException {
-        Map<String, List<OwnedRegion>> loaded = new HashMap<>();
-        try (Connection connection = database.getConnection();
-             PreparedStatement statement = connection.prepareStatement("""
-                     SELECT l.id,l.name,l.status,
-                            COALESCE(r.tenant_uuid,o.owner_uuid) AS owner_uuid,
-                            g.world_name,g.min_x,g.max_x,g.min_y,g.max_y,g.min_z,g.max_z
-                     FROM lands l
-                     JOIN land_geometry g ON g.land_id=l.id
-                     LEFT JOIN rentals r ON r.land_id=l.id AND r.status='ACTIVE'
-                     LEFT JOIN ownerships o ON o.land_id=l.id AND o.status='ACTIVE'
-                     WHERE l.status IN ('OWNED','RENTED')
-                       AND (r.tenant_uuid IS NOT NULL OR o.owner_uuid IS NOT NULL)
-                     """);
-             ResultSet rs = statement.executeQuery()) {
-            while (rs.next()) {
-                String id = rs.getString("id");
-                String worldName = rs.getString("world_name");
-                OwnedRegion region = new OwnedRegion(id,
-                        config.landName(id, rs.getString("name")),
-                        UUID.fromString(rs.getString("owner_uuid")),
-                        new RectangleGeometry(worldName,
-                                rs.getInt("min_x"), rs.getInt("max_x"),
-                                rs.getInt("min_y"), rs.getInt("max_y"),
-                                rs.getInt("min_z"), rs.getInt("max_z")));
-                loaded.computeIfAbsent(worldName, ignored -> new ArrayList<>()).add(region);
-            }
-        } catch (SQLException exception) {
-            throw exception;
-        } catch (RuntimeException exception) {
-            throw new CompletionException(exception);
-        }
-        Map<String, List<OwnedRegion>> snapshot = new HashMap<>();
-        loaded.forEach((world, regions) -> snapshot.put(world, List.copyOf(regions)));
-        return Map.copyOf(snapshot);
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        api.nameCacheRepository().upsert(player.getUniqueId(), player.getName());
+
+        // Deliver pending expiration reminders to player on join
+        database.runAsync(() -> {
+            try (Connection connection = database.getConnection();
+                 PreparedStatement stmt = connection.prepareStatement("""
+                         SELECT r.id AS rental_id, r.land_id, r.expires_at
+                         FROM rentals r
+                         WHERE r.tenant_uuid=? AND r.status='ACTIVE'
+                         """)) {
+                stmt.setString(1, player.getUniqueId().toString());
+                long now = Instant.now().toEpochMilli();
+                try (ResultSet rs = stmt.executeQuery()) {
+                    while (rs.next()) {
+                        String rentalId = rs.getString("rental_id");
+                        String landId = rs.getString("land_id");
+                        long expiresAt = rs.getLong("expires_at");
+                        long hoursLeft = Math.max(0, (expiresAt - now) / 3600_000L);
+                        for (int threshold : config.reminderThresholdsHours()) {
+                            if (hoursLeft <= threshold) {
+                                String key = "h_" + threshold;
+                                if (!hasReminder(connection, rentalId, key)) {
+                                    markReminderSent(connection, rentalId, key);
+                                    Sync.main(plugin, () -> {
+                                        if (player.isOnline()) {
+                                            messages.send(player, "rental.reminder", Map.of(
+                                                    "land_id", landId,
+                                                    "remaining", hoursLeft + "h"));
+                                        }
+                                    });
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (SQLException ignored) {}
+        });
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -121,53 +107,67 @@ public final class LandVisitListener implements Listener {
         Location from = event.getFrom();
         Location to = event.getTo();
         if (to == null || sameBlock(from, to)) return;
+        World world = to.getWorld();
+        if (world == null) return;
         Player player = event.getPlayer();
-        OwnedRegion previous = playerRegions.get(player.getUniqueId());
-        OwnedRegion current = findRegion(to);
-        if (previous != null && current != null && previous.id().equals(current.id())) return;
+        String previous = playerLands.get(player.getUniqueId());
+        Optional<String> currentOpt = api.spatialIndex().findAt(
+                world.getName(), to.getBlockX(), to.getBlockY(), to.getBlockZ());
+        String current = currentOpt.orElse(null);
+        if (previous != null && previous.equals(current)) return;
 
-        if (current == null) playerRegions.remove(player.getUniqueId());
-        else playerRegions.put(player.getUniqueId(), current);
+        if (current == null) playerLands.remove(player.getUniqueId());
+        else playerLands.put(player.getUniqueId(), current);
 
         if (!config.landNoticesEnabled()) return;
-        if (previous != null) notifyExit(player, previous);
-        if (current != null) notifyEnter(player, current);
+        if (previous != null) notifyMove(player, previous, "land.exited", "land.owner_exited");
+        if (current != null) notifyMove(player, current, "land.entered", "land.owner_entered");
     }
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        playerRegions.remove(event.getPlayer().getUniqueId());
+        playerLands.remove(event.getPlayer().getUniqueId());
     }
 
-    private OwnedRegion findRegion(Location location) {
-        World world = location.getWorld();
-        if (world == null) return null;
-        for (OwnedRegion region : regionsByWorld.getOrDefault(world.getName(), List.of())) {
-            if (region.geometry().contains(location)) return region;
+    private void notifyMove(Player visitor, String landId, String visitorKey, String ownerKey) {
+        Optional<Land> landOpt = api.getCachedLand(landId);
+        if (landOpt.isEmpty()) return;
+        Land land = landOpt.get();
+        Optional<UUID> holderOpt = api.getCachedHolder(landId);
+        if (holderOpt.isEmpty()) return;
+        UUID holderId = holderOpt.get();
+        String ownerName = playerName(holderId);
+        messages.send(visitor, visitorKey,
+                Map.of("land", land.name(), "owner", ownerName, "player", visitor.getName()));
+        if (config.notifyLandOwner() && !holderId.equals(visitor.getUniqueId())) {
+            Player owner = Bukkit.getPlayer(holderId);
+            if (owner != null) {
+                messages.send(owner, ownerKey,
+                        Map.of("land", land.name(), "owner", ownerName, "player", visitor.getName()));
+            }
         }
-        return null;
     }
 
-    private void notifyEnter(Player visitor, OwnedRegion region) {
-        String ownerName = playerName(region.owner());
-        messages.send(visitor, "land.entered",
-                Map.of("land", region.name(), "owner", ownerName, "player", visitor.getName()));
-        notifyOwner(visitor, region, ownerName, "land.owner_entered");
+    private boolean hasReminder(Connection connection, String rentalId, String key) throws SQLException {
+        try (PreparedStatement stmt = connection.prepareStatement(
+                "SELECT 1 FROM land_reminders WHERE rental_id=? AND reminder_key=?")) {
+            stmt.setString(1, rentalId);
+            stmt.setString(2, key);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
-    private void notifyExit(Player visitor, OwnedRegion region) {
-        String ownerName = playerName(region.owner());
-        messages.send(visitor, "land.exited",
-                Map.of("land", region.name(), "owner", ownerName, "player", visitor.getName()));
-        notifyOwner(visitor, region, ownerName, "land.owner_exited");
-    }
-
-    private void notifyOwner(Player visitor, OwnedRegion region, String ownerName, String messageKey) {
-        if (!config.notifyLandOwner() || region.owner().equals(visitor.getUniqueId())) return;
-        Player owner = Bukkit.getPlayer(region.owner());
-        if (owner == null) return;
-        messages.send(owner, messageKey, Map.of(
-                "land", region.name(), "owner", ownerName, "player", visitor.getName()));
+    private void markReminderSent(Connection connection, String rentalId, String key) throws SQLException {
+        try (PreparedStatement stmt = connection.prepareStatement(
+                "INSERT INTO land_reminders(id, rental_id, reminder_key, sent_at) VALUES(?,?,?,?)")) {
+            stmt.setString(1, UUID.randomUUID().toString());
+            stmt.setString(2, rentalId);
+            stmt.setString(3, key);
+            stmt.setLong(4, Instant.now().toEpochMilli());
+            stmt.executeUpdate();
+        }
     }
 
     private String playerName(UUID playerId) {

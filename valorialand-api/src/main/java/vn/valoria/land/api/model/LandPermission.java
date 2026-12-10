@@ -6,6 +6,20 @@ public enum LandPermission {
     PLACE,
     INTERACT,
     CONTAINER,
+    DOOR,
+    REDSTONE,
+    ENTITY,
     PVP,
-    EXPLOSIONS
+    EXPLOSION,
+    EXPLOSIONS,
+    FIRE,
+    PISTON,
+    FLUID,
+    GROW,
+    BUCKET,
+    TRAMPLE;
+
+    public LandPermission canonical() {
+        return this == EXPLOSIONS ? EXPLOSION : this;
+    }
 }

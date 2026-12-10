@@ -1,0 +1,9 @@
+menu:
+  rows: 6
+  gui-type: CHEST
+  items:
+    filler:
+      slots: "border"
+      priority: -10
+      item: GRAY_STAINED_GLASS_PANE
+      name: " "

@@ -2,18 +2,29 @@ enabled: true
 duration:
   min-days: 7
   max-days: 365
+  max-total-days: 180
   default-days: 30
 renewal:
   enabled: true
   allow-before-expiration: true
-  allow-after-expiration: false
+  allow-after-expiration: true
+  auto-renew-before-hours: 12
 expiration:
   mode: LOCK
+  grace-days: 7
+  retrieval-access: true
   preserve-buildings: true
   revoke-member-permissions: true
+  auto-release-after-days: 0
+  reset-on-release: false
+  pause-timer-on-disable: false
+  pause-timer-on-maintenance: true
+refund:
+  refund-mode: NONE            # NONE | PRORATED | FULL_DEPOSIT_ONLY
+  deposit-refund: ALWAYS       # ALWAYS | NEVER | IF_NO_DAMAGE
 notifications:
   enabled: true
-  before-expiration: [7, 3, 1]
+  before-expiration-hours: [168, 24, 1]
 transfer:
   enabled: true
   require-recipient-acceptance: true

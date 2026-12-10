@@ -1,0 +1,23 @@
+id: residential
+display:
+  name: "<green>Đất ở"
+  description: ["<gray>Đất dành cho khu dân cư."]
+  icon: GRASS_BLOCK
+settings:
+  enabled: true
+rental:
+  enabled: true
+  default-price: 1000
+  default-duration-days: 30
+  deposit: 300
+  min-duration-days: 7
+  max-duration-days: 365
+ownership:
+  enabled: true
+  price: 30000
+protection:
+  flags: {}
+limits:
+  max-area: 2500
+  max-members: 10
+  max-per-player: 3

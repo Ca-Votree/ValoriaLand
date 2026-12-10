@@ -1,0 +1,7 @@
+gui-version: 1
+fallback-item: STONE
+bedrock-mode: auto
+allow-command-actions: false
+allowed-commands: []
+reload-action: RERENDER
+sound: UI_BUTTON_CLICK

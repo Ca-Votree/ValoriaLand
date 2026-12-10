@@ -1,0 +1,69 @@
+menu:
+  id: block-rules
+  gui-version: 1
+  title: "@gui.block_rules.title"
+  rows: 4
+  collection:
+    source: BLOCK_RULES
+    slots: "18-26"
+    entry: rule-entry
+    actions:
+      left:
+        - type: BLOCKRULE_REMOVE
+  items:
+    border:
+      slots: "border"
+      priority: -10
+      item: GRAY_STAINED_GLASS_PANE
+      name: " "
+    audit-toggle:
+      slot: 10
+      type: toggle
+      bind: blockrules.audit
+      states:
+        "on":
+          item: LIME_CONCRETE
+          name: "<green>Audit Mode: BẬT"
+        "off":
+          item: RED_CONCRETE
+          name: "<red>Audit Mode: TẮT"
+      actions:
+        left:
+          - type: BLOCKRULE_SET_MODE
+    add-pattern:
+      slot: 12
+      item: ANVIL
+      name: "<yellow>Thêm pattern qua chat"
+      actions:
+        left:
+          - type: BLOCKRULE_ADD
+    rule-entry:
+      item: PAPER
+      name: "<yellow>{pattern}"
+      lore:
+        - "<gray>Nhấn để xóa pattern khỏi lô đất này"
+        - "<dark_gray>Pattern removal only affects this land"
+    preset-builder:
+      slot: 14
+      item: IRON_PICKAXE
+      name: "<aqua>Áp dụng preset: Builder"
+      actions:
+        left:
+          - type: BLOCKRULE_APPLY_PRESET
+            preset: builder
+    preset-farmer:
+      slot: 16
+      item: GOLDEN_HOE
+      name: "<green>Áp dụng preset: Farmer"
+      actions:
+        left:
+          - type: BLOCKRULE_APPLY_PRESET
+            preset: farmer
+    back:
+      slot: 31
+      item: BARRIER
+      name: "<red>Quay lại"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: admin-dashboard

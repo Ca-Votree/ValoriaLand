@@ -9,4 +9,11 @@ import java.util.function.Supplier;
 public interface AsyncDatabase {
     Connection getConnection() throws SQLException;
     <T> CompletableFuture<T> supplyAsync(Supplier<T> task);
+
+    default CompletableFuture<Void> runAsync(Runnable task) {
+        return supplyAsync(() -> {
+            task.run();
+            return null;
+        });
+    }
 }

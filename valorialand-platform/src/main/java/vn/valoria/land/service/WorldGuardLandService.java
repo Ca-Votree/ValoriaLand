@@ -4,27 +4,29 @@ import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import vn.valoria.land.api.model.GeometryType;
+import vn.valoria.land.api.model.LandGeometry;
 import vn.valoria.land.api.model.LandIdValidator;
 import vn.valoria.land.database.DatabaseManager;
 import vn.valoria.land.database.WorldGuardRegionMapping;
 import vn.valoria.land.database.WorldGuardRegionMappingRepository;
-import vn.valoria.land.integration.WorldGuardRegionAdapter;
+import vn.valoria.land.geometry.PolygonGeometry;
 import vn.valoria.land.integration.RegionIdCandidates;
+import vn.valoria.land.integration.WorldGuardRegionAdapter;
 import vn.valoria.land.util.Sync;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /** Coordinates persisted region ownership with main-thread-only WorldGuard calls. */
 public final class WorldGuardLandService {
-    public record DebugResult(String landId, String state, String worldName, String regionId) {
-    }
+    public record DebugResult(String landId, String state, String worldName, String regionId) {}
 
-    private record SyncedRegion(WorldGuardRegionMapping mapping, String fingerprint) {
-    }
+    private record SyncedRegion(WorldGuardRegionMapping mapping, String fingerprint) {}
 
     private final JavaPlugin plugin;
     private final WorldGuardRegionMappingRepository mappings;
@@ -38,6 +40,22 @@ public final class WorldGuardLandService {
         this.plugin = plugin;
         this.mappings = new WorldGuardRegionMappingRepository(database);
         this.adapter = adapter;
+    }
+
+    public CompletableFuture<WorldGuardRegionMapping> synchronizeGeometry(
+            String landId, World world, LandGeometry geometry, UUID holder,
+            Set<UUID> members, Map<String, String> flags) {
+        var bounds = geometry.getBounds();
+        WorldGuardRegionAdapter.Shape shape = geometry.getType() == GeometryType.POLYGON
+                ? WorldGuardRegionAdapter.Shape.POLYGON : WorldGuardRegionAdapter.Shape.RECTANGLE;
+        List<WorldGuardRegionAdapter.Point> points = geometry instanceof PolygonGeometry poly
+                ? poly.vertices().stream().map(p -> new WorldGuardRegionAdapter.Point(p.x(), p.z())).toList()
+                : List.of();
+        WorldGuardRegionAdapter.Definition def = new WorldGuardRegionAdapter.Definition(
+                "valoria_land_" + LandIdValidator.normalize(landId),
+                shape, bounds.minX(), bounds.maxX(), geometry.getMinY(), geometry.getMaxY(),
+                bounds.minZ(), bounds.maxZ(), points, holder, members, flags);
+        return synchronize(landId, world, def);
     }
 
     public synchronized CompletableFuture<WorldGuardRegionMapping> synchronize(

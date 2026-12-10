@@ -1,0 +1,35 @@
+menu:
+  id: language
+  gui-version: 1
+  title: "@gui.language.title"
+  rows: 3
+  items:
+    border:
+      slots: "border"
+      priority: -10
+      item: GRAY_STAINED_GLASS_PANE
+      name: " "
+    vi:
+      slot: 11
+      item: LIME_BANNER
+      name: "<green>Tiếng Việt (vi_VN)"
+      actions:
+        left:
+          - type: SELECT_LANGUAGE
+            language: vi_VN
+    en:
+      slot: 15
+      item: BLUE_BANNER
+      name: "<aqua>English (en_US)"
+      actions:
+        left:
+          - type: SELECT_LANGUAGE
+            language: en_US
+    back:
+      slot: 22
+      item: ARROW
+      name: "<yellow>Quay lại"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: main

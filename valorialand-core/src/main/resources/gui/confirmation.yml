@@ -1,0 +1,20 @@
+menu:
+  id: confirmation
+  gui-version: 1
+  title: "@gui.confirmation.title"
+  rows: 3
+  items:
+    confirm:
+      slot: 11
+      item: LIME_CONCRETE
+      name: "<green>Xác nhận / Confirm"
+      actions:
+        left:
+          - type: CLOSE_MENU
+    cancel:
+      slot: 15
+      item: RED_CONCRETE
+      name: "<red>Hủy / Cancel"
+      actions:
+        left:
+          - type: CLOSE_MENU

@@ -1,0 +1,6 @@
+enabled: true
+cooldown-seconds: 60
+expiration-seconds: 300
+fee-percent: 5.0
+fixed-fee: 0
+deposit-on-transfer: MOVE   # MOVE | REFUND_OLD_CHARGE_NEW

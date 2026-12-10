@@ -25,9 +25,37 @@ permissions:
     default: true
   valorialand.transfer:
     default: true
+  valorialand.member:
+    default: true
   valorialand.manage:
+    default: true
+  valorialand.language:
+    default: true
+  valorialand.tp:
     default: true
   valorialand.admin:
     default: op
-  valorialand.bypass:
-    default: op
+    children:
+      valorialand.admin.create: true
+      valorialand.admin.delete: true
+      valorialand.admin.edit: true
+      valorialand.admin.price: true
+      valorialand.admin.status: true
+      valorialand.admin.transfer: true
+      valorialand.admin.unlock: true
+      valorialand.admin.reload: true
+      valorialand.admin.backup: true
+      valorialand.admin.debug: true
+      valorialand.admin.blockrules: true
+      valorialand.admin.tx: true
+      valorialand.admin.gui: true
+  valorialand.bypass.protection:
+    default: false
+  valorialand.bypass.limits:
+    default: false
+  valorialand.bypass.economy:
+    default: false
+  valorialand.bypass.blockrules:
+    default: false
+  valorialand.bypass.blocklimit:
+    default: false

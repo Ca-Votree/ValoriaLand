@@ -1,0 +1,4 @@
+general:
+  on-banned: KEEP        # KEEP | LOCK
+  teleport-cooldown-seconds: 5
+  land-name-max-length: 48

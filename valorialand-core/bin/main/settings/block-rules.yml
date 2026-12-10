@@ -1,0 +1,49 @@
+block-rules:
+  version: 1
+  default-mode: INHERIT
+  evaluation: FIRST_MATCH
+  star-includes: [VANILLA, CUSTOM_BLOCK]
+  allow-regex: false
+  audit-mode: false
+  custom-not-ready: FAIL_CLOSED
+  limits-of-complexity:
+    max-patterns-per-list: 200
+    max-group-depth: 5
+  groups:
+    farm-blocks: [wheat, carrots, potatoes, beetroots, farmland, "#crops"]
+    protected-core: [beacon, spawner, bedrock, barrier, "*_command_block"]
+  default:
+    break:
+      mode: WHITELIST
+      list: ["*!bedrock,barrier,spawner"]
+      drops: ORIGINAL
+    place:
+      mode: BLACKLIST
+      list: ["@protected-core", tnt]
+    interact:
+      mode: BLACKLIST
+      list: []
+    container:
+      mode: BLACKLIST
+      list: []
+  feedback:
+    message: "@blocks.denied"
+    type: ACTIONBAR
+    sound: ENTITY_VILLAGER_NO
+    cooldown-ticks: 20
+  presets:
+    builder:
+      break: "*!bedrock,barrier"
+      place: "*!@admin-only"
+    farmer:
+      break: "@crop,@natural"
+      place: "@crop,@natural"
+    decorative:
+      break: "@natural"
+      place: "*!tnt,@redstone"
+    readonly:
+      break: ""
+      place: ""
+  limits:
+    per-land: {}
+    count-mode: ON_PLACE

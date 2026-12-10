@@ -1,5 +1,6 @@
 dependencies {
     implementation project(':valorialand-api')
     implementation project(':valorialand-core')
+    implementation 'com.github.ben-manes.caffeine:caffeine:3.2.3'
     compileOnly 'io.papermc.paper:paper-api:26.2.build.135-stable'
 }

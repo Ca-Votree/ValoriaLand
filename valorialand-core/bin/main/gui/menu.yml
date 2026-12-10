@@ -1,0 +1,173 @@
+browse:
+  title: "<gold>ValoriaLand <dark_gray>- <white>Page {page}"
+  size: 54
+  item-slots:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    - 5
+    - 6
+    - 7
+    - 8
+    - 9
+    - 10
+    - 11
+    - 12
+    - 13
+    - 14
+    - 15
+    - 16
+    - 17
+    - 18
+    - 19
+    - 20
+    - 21
+    - 22
+    - 23
+    - 24
+    - 25
+    - 26
+    - 27
+    - 28
+    - 29
+    - 30
+    - 31
+    - 32
+    - 33
+    - 34
+    - 35
+    - 36
+    - 37
+    - 38
+    - 39
+    - 40
+    - 41
+    - 42
+    - 43
+    - 44
+  item:
+    available:
+      material: GRASS_BLOCK
+      name: "<green>{name}"
+      lore:
+        - "<gray>ID: <white>{id}"
+        - "<gray>Type: <white>{type}"
+        - "<gray>Area: <white>{area}"
+        - "<gray>Rent: <white>{rental_price}"
+        - "<gray>Buy: <white>{sale_price}"
+        - "<yellow>Click for details"
+    rented:
+      material: RED_BED
+      name: "<red>{name}"
+      lore:
+        - "<gray>ID: <white>{id}"
+        - "<gray>Status: <white>{status}"
+        - "<yellow>Click for details"
+    owned:
+      material: GOLD_BLOCK
+      name: "<gold>{name}"
+      lore:
+        - "<gray>ID: <white>{id}"
+        - "<gray>Status: <white>{status}"
+        - "<yellow>Click for details"
+    unavailable:
+      material: BARRIER
+      name: "<dark_red>{name}"
+      lore:
+        - "<gray>ID: <white>{id}"
+        - "<gray>Status: <white>{status}"
+        - "<yellow>Click for details"
+  previous:
+    slot: 45
+    material: ARROW
+    name: "<yellow>Previous page"
+    lore:
+      - "<gray>Page {page}"
+  next:
+    slot: 53
+    material: ARROW
+    name: "<yellow>Next page"
+    lore:
+      - "<gray>Page {page}"
+  empty:
+    slot: 22
+    material: PAPER
+    name: "<gray>No lands available"
+    lore: []
+detail:
+  title: "<gold>{name}"
+  size: 27
+  land-slot: 13
+  rent:
+    slot: 11
+    material: EMERALD
+    name: "<green>Rent"
+    lore:
+      - "<gray>Price: <white>{rental_price}"
+  buy:
+    slot: 15
+    material: GOLD_INGOT
+    name: "<gold>Buy"
+    lore:
+      - "<gray>Price: <white>{sale_price}"
+  back:
+    slot: 18
+    material: ARROW
+    name: "<yellow>Back to lands"
+    lore: []
+localized:
+  vi_VN:
+    browse:
+      title: "<gold>ValoriaLand <dark_gray>- <white>Trang {page}"
+      item:
+        available:
+          name: "<green>{name}"
+          lore:
+            - "<gray>ID: <white>{id}"
+            - "<gray>Loại: <white>{type}"
+            - "<gray>Diện tích: <white>{area}"
+            - "<gray>Giá thuê: <white>{rental_price}"
+            - "<gray>Giá mua: <white>{sale_price}"
+            - "<yellow>Nhấn để xem chi tiết"
+        rented:
+          name: "<red>{name}"
+          lore:
+            - "<gray>ID: <white>{id}"
+            - "<gray>Trạng thái: <white>{status}"
+            - "<yellow>Nhấn để xem chi tiết"
+        owned:
+          name: "<gold>{name}"
+          lore:
+            - "<gray>ID: <white>{id}"
+            - "<gray>Trạng thái: <white>{status}"
+            - "<yellow>Nhấn để xem chi tiết"
+        unavailable:
+          name: "<dark_red>{name}"
+          lore:
+            - "<gray>ID: <white>{id}"
+            - "<gray>Trạng thái: <white>{status}"
+            - "<yellow>Nhấn để xem chi tiết"
+      previous:
+        name: "<yellow>Trang trước"
+        lore:
+          - "<gray>Trang {page}"
+      next:
+        name: "<yellow>Trang sau"
+        lore:
+          - "<gray>Trang {page}"
+      empty:
+        name: "<gray>Không có lô đất"
+    detail:
+      title: "<gold>{name}"
+      rent:
+        name: "<green>Thuê đất"
+        lore:
+          - "<gray>Giá: <white>{rental_price}"
+      buy:
+        name: "<gold>Mua đất"
+        lore:
+          - "<gray>Giá: <white>{sale_price}"
+      back:
+        name: "<yellow>Quay lại danh sách"

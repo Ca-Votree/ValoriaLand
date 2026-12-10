@@ -9,4 +9,7 @@ public interface ValoriaLandAPI {
     EconomyAPI getEconomyAPI();
     TransactionAPI getTransactionAPI();
     LandTypeAPI getLandTypeAPI();
+
+    default BlockRulesAPI getBlockRulesAPI() { return null; }
+    default CustomContentAPI getCustomContentAPI() { return null; }
 }

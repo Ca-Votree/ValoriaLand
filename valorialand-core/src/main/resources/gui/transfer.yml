@@ -1,0 +1,23 @@
+menu:
+  id: transfer
+  gui-version: 1
+  extends: base
+  components: [navigation]
+  title: "@gui.transfer.title"
+  rows: 6
+  collection:
+    source: TRANSFER_REQUESTS
+    slots: "10-16,19-25,28-34"
+    entry: transfer-entry
+    actions:
+      left:
+        - type: ACCEPT_TRANSFER
+      right:
+        - type: REJECT_TRANSFER
+  items:
+    transfer-entry:
+      item: WRITABLE_BOOK
+      name: "<gold>Chuyển nhượng: {land_id}"
+      lore:
+        - "<green>Left-click: Chấp nhận"
+        - "<red>Right-click: Từ chối"

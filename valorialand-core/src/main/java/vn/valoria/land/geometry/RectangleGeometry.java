@@ -1,6 +1,10 @@
 package vn.valoria.land.geometry;
 
-import org.bukkit.Location;
+import vn.valoria.land.api.model.BoundingBox2D;
+import vn.valoria.land.api.model.GeometryType;
+import vn.valoria.land.api.model.LandGeometry;
+
+import java.util.Objects;
 
 public record RectangleGeometry(
         String worldName,
@@ -12,37 +16,59 @@ public record RectangleGeometry(
         int maxZ
 ) implements Geometry {
     public RectangleGeometry {
+        Objects.requireNonNull(worldName, "worldName");
         if (minX > maxX || minZ > maxZ || minY > maxY) {
             throw new IllegalArgumentException("Invalid rectangle bounds");
         }
     }
 
     @Override
-    public boolean contains(Location location) {
-        if (!worldName.equals(location.getWorld().getName())) return false;
-        int x = location.getBlockX();
-        int y = location.getBlockY();
-        int z = location.getBlockZ();
-        return x >= minX && x <= maxX && y >= minY && y <= maxY
-                && z >= minZ && z <= maxZ;
+    public GeometryType getType() {
+        return GeometryType.RECTANGLE;
     }
 
     @Override
-    public long calculateArea() {
+    public String getWorldName() {
+        return worldName;
+    }
+
+    @Override
+    public int getMinY() {
+        return minY;
+    }
+
+    @Override
+    public int getMaxY() {
+        return maxY;
+    }
+
+    @Override
+    public long getBlockArea() {
         return (long) (maxX - minX + 1) * (maxZ - minZ + 1);
     }
 
     @Override
-    public boolean overlaps(Geometry other) {
-        if (!worldName.equals(other.worldName())) return false;
-        if (other instanceof RectangleGeometry r) {
-            return minX <= r.maxX && maxX >= r.minX
-                    && minY <= r.maxY && maxY >= r.minY
-                    && minZ <= r.maxZ && maxZ >= r.minZ;
-        }
-        if (other instanceof PolygonGeometry p) {
-            return p.overlaps(this);
-        }
-        return false;
+    public double getGeometricArea() {
+        return (double) getBlockArea();
+    }
+
+    @Override
+    public boolean contains(int x, int z) {
+        return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+    }
+
+    @Override
+    public BoundingBox2D getBounds() {
+        return new BoundingBox2D(minX, maxX, minZ, maxZ);
+    }
+
+    @Override
+    public boolean intersects(LandGeometry other) {
+        if (other == null || !worldName.equals(other.getWorldName())) return false;
+        if (minY > other.getMaxY() || maxY < other.getMinY()) return false;
+        BoundingBox2D otherBounds = other.getBounds();
+        if (!getBounds().intersects(otherBounds)) return false;
+        if (other instanceof RectangleGeometry) return true;
+        return other.intersects(this);
     }
 }

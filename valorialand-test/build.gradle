@@ -4,7 +4,10 @@ dependencies {
     testImplementation project(':valorialand-platform')
     testImplementation project(':valorialand-storage')
     testImplementation project(':valorialand-integrations')
+    testImplementation project(':valorialand-gui')
     testImplementation 'org.junit.jupiter:junit-jupiter:5.12.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.12.2'
     testImplementation 'io.papermc.paper:paper-api:26.2.build.135-stable'
+    testImplementation 'com.sk89q.worldedit:worldedit-bukkit:7.4.6'
+    testImplementation 'com.sk89q.worldguard:worldguard-bukkit:7.0.19'
 }

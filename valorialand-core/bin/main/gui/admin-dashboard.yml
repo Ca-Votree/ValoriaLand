@@ -1,0 +1,44 @@
+menu:
+  id: admin-dashboard
+  gui-version: 1
+  title: "@gui.admin_dashboard.title"
+  rows: 3
+  open-requirement: "permission valorialand.admin"
+  items:
+    border:
+      slots: "border"
+      priority: -10
+      item: RED_STAINED_GLASS_PANE
+      name: " "
+    lands:
+      slot: 10
+      item: MAP
+      name: "<gold>Quản lý Đất"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: land-browser
+    block-rules:
+      slot: 12
+      item: BEDROCK
+      name: "<red>Land Editor / Block Rules"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: admin-editor
+    transactions:
+      slot: 14
+      item: GOLD_BLOCK
+      name: "<yellow>Lịch sử Giao dịch"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: admin-transactions
+    back:
+      slot: 22
+      item: ARROW
+      name: "<gray>Menu chính"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: main

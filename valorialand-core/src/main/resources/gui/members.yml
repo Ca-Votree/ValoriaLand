@@ -1,0 +1,23 @@
+menu:
+  id: members
+  gui-version: 1
+  extends: base
+  components: [navigation]
+  title: "@gui.members.title"
+  rows: 6
+  collection:
+    source: MEMBERS
+    slots: "10-16,19-25,28-34"
+    entry: member-entry
+  items:
+    member-entry:
+      item: PLAYER_HEAD
+      name: "<aqua>{id}"
+    perms-btn:
+      slot: 4
+      item: REDSTONE
+      name: "<gold>Ma trận quyền / Permissions"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: permissions

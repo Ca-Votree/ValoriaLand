@@ -1,0 +1,77 @@
+menu:
+  id: admin-editor
+  gui-version: 1
+  title: "@gui.admin_editor.title"
+  rows: 3
+  open-requirement: "permission valorialand.admin"
+  collection:
+    source: LANDS
+    slots: "0-8"
+    entry: land-entry
+    actions: {}
+  items:
+    enable-land:
+      slot: 10
+      item: LIME_CONCRETE
+      name: "<green>Bật đất (Enable)"
+      actions:
+        left:
+          - type: ENABLE_LAND
+    disable-land:
+      slot: 12
+      item: RED_CONCRETE
+      name: "<red>Tắt đất (Disable)"
+      actions:
+        left:
+          - type: DISABLE_LAND
+    unlock-land:
+      slot: 14
+      item: TRIPWIRE_HOOK
+      name: "<gold>Mở khóa (Unlock)"
+      actions:
+        left:
+          - type: UNLOCK_LAND
+    block-rules:
+      slot: 16
+      item: BEDROCK
+      name: "<aqua>Luật Block"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: block-rules
+    back:
+      slot: 22
+      item: ARROW
+      name: "<gray>Quay lại"
+      actions:
+        left:
+          - type: OPEN_MENU
+            menu: admin-dashboard
+    create-land:
+      slot: 18
+      item: GRASS_BLOCK
+      name: "<green>Tạo đất từ selection"
+      lore:
+        - "<gray>Yêu cầu selection Rectangle đã chọn"
+        - "<gray>ID mặc định: new-land (có thể đổi trong YAML)"
+      actions:
+        left:
+          - type: CREATE_LAND
+            id: new-land
+    edit-land-name:
+      slot: 20
+      item: NAME_TAG
+      name: "<yellow>Đổi tên đất đang chọn"
+      lore:
+        - "<gray>Mẫu cấu hình: sửa property/value trong YAML"
+      actions:
+        left:
+          - type: EDIT_LAND
+            property: name
+            value: "Valoria Land"
+    land-entry:
+      item: MAP
+      name: "<aqua>{name}"
+      lore:
+        - "<gray>ID: <white>{id}"
+        - "<gray>Status: <white>{status}"

@@ -1,0 +1,10 @@
+enabled: true
+resale:
+  enabled: true
+  percent: 70.0
+upkeep:
+  enabled: false
+  interval-days: 30
+  amount: 500
+  grace-days: 7
+  policy: WARN_THEN_LOCK     # WARN_THEN_LOCK | WARN_ONLY

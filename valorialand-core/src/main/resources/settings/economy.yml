@@ -1,0 +1,3 @@
+currency-scale: 2
+rate-limit-millis: 750
+vault-unlocked-compat: true

@@ -11,7 +11,7 @@ import vn.valoria.land.localization.MessageService;
 import vn.valoria.land.permission.PermissionNodes;
 import vn.valoria.land.util.Sync;
 import vn.valoria.land.service.ValoriaLandApiImpl;
-import vn.valoria.land.gui.LandMenu;
+import vn.valoria.land.gui.GuiEngine;
 
 import java.util.ArrayList;
 import java.util.Locale;
@@ -26,13 +26,13 @@ public final class LandCommand implements TabExecutor {
     private final JavaPlugin plugin;
     private final ValoriaLandApiImpl api;
     private final MessageService messages;
-    private final LandMenu landMenu;
+    private final GuiEngine guiEngine;
 
-    public LandCommand(JavaPlugin plugin, ValoriaLandApiImpl api, MessageService messages, LandMenu landMenu) {
+    public LandCommand(JavaPlugin plugin, ValoriaLandApiImpl api, MessageService messages, GuiEngine guiEngine) {
         this.plugin = plugin;
         this.api = api;
         this.messages = messages;
-        this.landMenu = landMenu;
+        this.guiEngine = guiEngine;
     }
 
     @Override
@@ -53,7 +53,9 @@ public final class LandCommand implements TabExecutor {
         switch (args[0].toLowerCase()) {
             case "browse" -> {
                 if (!requirePermission(player, PermissionNodes.BROWSE)) return true;
-                landMenu.openBrowse(player, 1);
+                if (!guiEngine.openMenu(player, "marketplace")) {
+                    messages.send(player, "general.error");
+                }
             }
             case "list", "mylands" -> {
                 if (!requirePermission(player, PermissionNodes.USE)) return true;
